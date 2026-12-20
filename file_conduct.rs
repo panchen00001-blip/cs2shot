@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader};
 use crate::config::Config;
 
-//选择CS2的cfg文件夹
+//选择CS2的cfg文件夹并保存至配置文件
 pub fn select_game_file() -> Option<PathBuf> {
     let folder = FileDialog::new()
         .set_title("请选择CS2的cfg文件夹")
@@ -19,7 +19,42 @@ pub fn select_game_file() -> Option<PathBuf> {
             println!("未选择路径");
         }
     };
+
+    // 将选择的路径保存到配置文件中
+    if let Some(path) = &folder {
+        let mut config = read_config().unwrap();
+        config.cfg_path = path.clone();
+        save_config(&config).expect("Failed to save config");
+    }
+
+
     folder
+}
+
+//选择本地存储的准星设置文件并保存至配置文件
+pub fn select_crosshairs_file() -> Option<PathBuf> {
+    let file = FileDialog::new()
+        .set_title("请选择本地存储的准星设置文件")
+        .add_filter("文本文件", &["txt"])
+        .pick_file();
+
+    match &file {
+        Some(path) => {
+            println!("选择的路径为: {}", path.display());
+        }
+        None => {
+            println!("未选择路径");
+        }
+    };
+
+    // 将选择的路径保存到配置文件中
+    if let Some(path) = &file {
+        let mut config = read_config().unwrap();
+        config.crosshairs_file_path = path.clone();
+        save_config(&config).expect("Failed to save config");
+    }
+
+    file
 }
 
 //读入本地存储的准星设置
@@ -58,7 +93,8 @@ pub fn save_config(config: &Config)-> Result<(), Box<dyn std::error::Error>>
 }
 
 //生成切换准星的配置文件
-pub fn generate_switch_crosshair_config(config: &Config) -> io::Result<String> {
+pub fn generate_switch_crosshair_config() -> io::Result<String> {
+    let config = read_config().expect("Failed to read config");
     let mut cfg = String::new();
 
     for binding in &config.bindings {
