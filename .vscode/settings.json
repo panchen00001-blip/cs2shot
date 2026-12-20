@@ -1,0 +1,17 @@
+{
+    "rust-analyzer.check.ignore": [
+        "dead_code",
+        "unused_variables",
+        "unused_imports",
+        "unused_mut",
+        "unused_assignments"
+    ],
+    "rust-analyzer.diagnostics.disabled": [
+        "unused_variables",
+        "unused_imports",
+        "dead_code"
+    ],
+    "[rust]": {
+        "editor.showUnused": false
+    }
+}
