@@ -24,5 +24,6 @@ pub struct Crosshair {
 // 对应 crosshairs.toml 中多条 [[crosshairs]] 记录。
 #[derive(Debug, Deserialize)]
 pub struct CrosshairLibrary {
+    #[serde(default)]
     pub crosshairs: Vec<Crosshair>,
 }

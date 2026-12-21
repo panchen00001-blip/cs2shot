@@ -8,7 +8,7 @@ import DialogBox from './DialogBox.vue'
 const props = defineProps<{ code: string }>()
 const emit = defineEmits<{ notify: [text: string] }>()
 const mark = computed(() => decode(props.code))
-const zoom = ref(3)
+const zoom = ref(1)
 const scene = ref('harbour')
 const expanded = ref(false)
 const copied = ref(false)

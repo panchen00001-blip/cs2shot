@@ -3,6 +3,7 @@ mod commands;
 mod config;
 mod crosshair;
 mod file_conduct;
+mod library_edit;
 
 
 #[tauri::command]
@@ -19,6 +20,8 @@ pub fn run() {
             commands::config_cmd::get_config,
             commands::config_cmd::get_crosshairs,
             commands::config_cmd::add_crosshair,
+            commands::config_cmd::update_crosshair,
+            commands::config_cmd::delete_crosshair,
             commands::config_cmd::inspect_paths,
             commands::config_cmd::choose_path,
             commands::config_cmd::save_config,

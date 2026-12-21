@@ -58,7 +58,7 @@ const emit = defineEmits<{
       <button class="path" @click="emit('path')">
         <Folder />
         <span class="path-text">
-          <span>游戏 CFG 目录 <span v-if="!info.cfg_exists && draft.cfg_path" class="warning" title="目录不存在，请重新选择"><CircleAlert :size="14" aria-label="目录不存在" /></span></span>
+          <span>游戏 CFG 目录 <span v-if="info.cfg_error && draft.cfg_path" class="warning" :title="info.cfg_error"><CircleAlert :size="14" :aria-label="info.cfg_error" /></span></span>
           <small class="truncate" :title="draft.cfg_path">{{ draft.cfg_path || '请选择 CS2 的 cfg 文件夹' }}</small>
         </span>
         <span class="browse">选择</span>

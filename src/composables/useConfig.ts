@@ -1,13 +1,13 @@
 import { computed, ref, watch } from 'vue'
 import { getConfig, getCrosshairs, inspectPaths, saveConfig } from '../api/config'
-import type { Config, PathInfo } from '../types/config'
-import { slots, keyError } from '../types/config'
+import { slots, keyError, replaceCode, type Binding, type Config, type PathInfo } from '../types/config'
 import { decode, library } from '../crosshair'
 
 export function useConfig() {
   const draft = ref<Config>({ cfg_path: '', cycle_key: '', bindings: [] })
   const saved = ref('')
-  const info = ref<PathInfo>({ cfg_exists: false })
+  const savedBindings = computed<Binding[]>(() => saved.value ? JSON.parse(saved.value).bindings : [])
+  const info = ref<PathInfo>({ cfg_error: '正在检查游戏目录…' })
   const loading = ref(true)
   const loadError = ref('')
   const dirty = computed(() => !!saved.value && JSON.stringify(draft.value) !== saved.value)
@@ -43,12 +43,12 @@ export function useConfig() {
     async (_, __, onCleanup) => {
       let outdated = false
       onCleanup(() => { outdated = true })
-      info.value.cfg_exists = false
+      info.value = { cfg_error: '正在检查游戏目录…' }
       try {
-        const result = await inspectPaths(draft.value)
+        const result = await inspectPaths(draft.value.cfg_path)
         if (!outdated) info.value = result
       } catch {
-        if (!outdated) info.value = { cfg_exists: false }
+        if (!outdated) info.value = { cfg_error: '无法检查游戏目录，请重新选择。' }
       }
     })
 
@@ -62,5 +62,13 @@ export function useConfig() {
     draft.value = JSON.parse(saved.value)
   }
 
-  return { draft, info, dirty, codes, invalid, loading, loadError, load, save, restore }
+  // 准星库已保存，分别更新上次保存的配置和草稿，保留其余未保存的修改。
+  function syncBindings(original: string, replacement: string) {
+    const snapshot: Config = JSON.parse(saved.value)
+    snapshot.bindings = replaceCode(snapshot.bindings, original, replacement)
+    saved.value = JSON.stringify(snapshot)
+    draft.value.bindings = replaceCode(draft.value.bindings, original, replacement)
+  }
+
+  return { draft, info, dirty, codes, invalid, loading, loadError, load, save, restore, savedBindings, syncBindings }
 }

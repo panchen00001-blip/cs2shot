@@ -4,7 +4,7 @@ import {
   CheckCircle2, CircleHelp, FolderOpen, Gamepad2, Grid2X2, Keyboard,
   Moon, Sun, Undo2, X,
 } from '@lucide/vue'
-import { applyConfig, choosePath, desktop } from './api/config'
+import { applyConfig, choosePath, desktop, inspectPaths } from './api/config'
 import { useConfig } from './composables/useConfig'
 import type { Binding } from './types/config'
 import BindingEditor from './components/BindingEditor.vue'
@@ -14,7 +14,7 @@ import LibraryView from './views/library/LibraryView.vue'
 import SettingsView from './views/settings/SettingsView.vue'
 import './style.css'
 
-const { draft, info, codes, invalid, loading, loadError, dirty, load, save, restore } = useConfig()
+const { draft, info, codes, invalid, loading, loadError, dirty, load, save, restore, savedBindings, syncBindings } = useConfig()
 const page = ref<'settings' | 'library'>('settings')
 const dialog = ref<'binding' | 'cycle' | 'path' | 'help' | 'apply' | 'done' | null>(null)
 const dark = ref(false)
@@ -24,7 +24,6 @@ const error = ref('')
 const selected = ref(0)
 const libraryCode = ref('')
 const editing = ref(-1)
-const initialCode = ref('')
 const path = ref('')
 const current = computed(() => {
   if (page.value === 'library') {
@@ -47,14 +46,13 @@ function close() {
   error.value = ''
 }
 
-function edit(index: number, code = '', cycle = false) {
+function edit(index: number, cycle = false) {
   if (index < 0 && !cycle && !codes.value.length) {
     page.value = 'library'
     notify('请先在准星库添加一条准星')
     return
   }
   editing.value = index
-  initialCode.value = code
   dialog.value = cycle ? 'cycle' : 'binding'
 }
 
@@ -84,21 +82,37 @@ function showPath() {
 async function browse() {
   try {
     const result = await choosePath()
-    if (result) path.value = result
+    if (result) {
+      path.value = result
+      error.value = ''
+    }
   } catch (e) {
     error.value = String(e)
   }
 }
 
-function commitPath() {
-  draft.value.cfg_path = path.value.trim()
+async function commitPath() {
+  const candidate = path.value.trim()
+  try {
+    const result = await inspectPaths(candidate)
+    if (dialog.value !== 'path' || candidate !== path.value.trim()) return
+    if (result.cfg_error) {
+      error.value = result.cfg_error
+      return
+    }
+    info.value = result
+  } catch (e) {
+    error.value = String(e)
+    return
+  }
+  draft.value.cfg_path = candidate
   close()
 }
 
 async function persist(apply = false) {
   if (busy.value) return
   if (invalid.value) return notify(invalid.value)
-  if (apply && (!desktop || !info.value.cfg_exists || !draft.value.bindings.length)) return
+  if (apply && (!desktop || info.value.cfg_error || !draft.value.bindings.length)) return
   busy.value = true
   error.value = ''
   let writingGame = false
@@ -123,7 +137,7 @@ async function persist(apply = false) {
 function shortcuts(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
     e.preventDefault()
-    if (!dialog.value && dirty.value) persist()
+    if (!document.querySelector('dialog[open]') && dirty.value) persist()
   }
 }
 
@@ -164,9 +178,9 @@ onUnmounted(() => {
       </section>
       <template v-else>
         <SettingsView v-if="page === 'settings'" :draft="draft" :selected="selected" :info="info"
-          @select="selected = $event" @edit="edit" @path="showPath" @cycle="edit(-1, '', true)" />
-        <LibraryView v-else :codes="codes" :selected="current" :bindings="draft.bindings"
-          @select="libraryCode = $event" @bind="edit(-1, $event)" />
+          @select="selected = $event" @edit="edit" @path="showPath" @cycle="edit(-1, true)" />
+        <LibraryView v-else :codes="codes" :selected="current" :bindings="draft.bindings" :saved-bindings="savedBindings"
+          @select="libraryCode = $event" @replace-code="syncBindings" @settings="page = 'settings'" />
         <PreviewPanel :code="current" @notify="notify" />
       </template>
     </main>
@@ -188,22 +202,29 @@ onUnmounted(() => {
     <div v-if="message" class="toast" role="status">{{ message }}<button aria-label="关闭提示" @click="message = ''"><X :size="14" /></button></div>
 
     <BindingEditor v-if="dialog === 'binding' || dialog === 'cycle'" :index="editing" :draft="draft" :codes="codes"
-      :cycle="dialog === 'cycle'" :initial="initialCode" @submit="update" @remove="removeBinding" @close="close" />
+      :cycle="dialog === 'cycle'" @submit="update" @remove="removeBinding" @close="close" />
 
     <DialogBox v-if="dialog === 'path'" title="游戏 CFG 目录" @close="close">
       <form @submit.prevent="commitPath">
-        <p class="muted">请选择 CS2 安装位置下的 game\csgo\cfg 文件夹。</p>
+        <ol class="cfg-steps">
+          <li>在 Steam 库中右键点击 CS2，选择「管理」→「浏览本地文件」。</li>
+          <li>在打开的窗口中依次进入 <strong>game → csgo → cfg</strong>。</li>
+          <li>粘贴地址栏中的完整路径<span v-if="desktop">，或点「浏览…」选择该文件夹</span>。</li>
+        </ol>
+        <p class="cfg-example">路径示例（以你的安装位置为准）
+          <code>D:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive\game\csgo\cfg</code>
+        </p>
+        <p v-if="error" class="error" role="alert">{{ error }}</p>
+        <p v-else-if="desktop && path && path === draft.cfg_path && info.cfg_error" class="error">{{ info.cfg_error }}</p>
+        <p v-else>请勿选择账号目录 <code>730\local\cfg</code>，<code>exec</code> 无法读取这里的脚本。</p>
         <p v-if="!desktop" class="muted">请在桌面应用中选择游戏目录。</p>
-        <label class="field">路径
-          <textarea v-model="path" spellcheck="false" rows="3" />
-        </label>
-        <template v-if="desktop">
-          <p v-if="path && path === draft.cfg_path && !info.cfg_exists" class="error">找不到此目录，请重新选择。</p>
+        <div class="field">
           <div class="pickers">
-            <button class="text-btn" type="button" @click="browse"><FolderOpen :size="16" />浏览…</button>
+            <label for="cfg-path">路径</label>
+            <button v-if="desktop" class="text-btn" type="button" @click="browse"><FolderOpen :size="16" />浏览…</button>
           </div>
-        </template>
-        <p v-if="error" class="error">{{ error }}</p>
+          <textarea id="cfg-path" v-model="path" spellcheck="false" rows="2" @input="error = ''" />
+        </div>
         <div class="actions"><button type="button" class="button" @click="close">取消</button><button class="button primary">确定</button></div>
       </form>
     </DialogBox>
@@ -212,7 +233,7 @@ onUnmounted(() => {
       <h3>配置按键</h3>
       <p>单击一行查看准星，双击或点铅笔编辑绑定。顺序切换键会循环使用已绑定的不同准星。</p>
       <h3>准备文件</h3>
-      <p>在「文件位置」指定游戏 CFG 目录。在「准星库」逐条添加名称和分享码。准星会立即保存，底部的还原仅影响配置。预览显示静态形状，实际大小以游戏为准。</p>
+      <p>在「文件位置」指定游戏 CFG 目录。准星库中的修改会立即保存，按键和武器槽位保持不变。删除准星前，请先在「按键配置」中解除相关绑定并保存。预览显示静态形状，实际大小以游戏为准。</p>
       <h3>保存与应用</h3>
       <p>按 Ctrl + S 保存配置。「应用到游戏」会先保存再生成 CFG 文件，随后在 CS2 控制台执行 <code>exec switch_crosshair</code>。移除的旧按键须在游戏内手动恢复。</p>
       <p v-if="!desktop">浏览器仅用于预览。运行 <code>npm run tauri dev</code>，在桌面窗口中操作本地文件。</p>
@@ -221,8 +242,8 @@ onUnmounted(() => {
     <DialogBox v-if="dialog === 'apply'" title="应用到游戏" @close="close">
       <p v-if="!desktop">浏览器无法写入游戏目录。请运行 <code>npm run tauri dev</code>，在弹出的桌面窗口里打开你的实际配置。</p>
       <p v-else-if="invalid || !draft.bindings.length">{{ invalid || '请先添加一个按键绑定。' }}</p>
-      <template v-else-if="!info.cfg_exists">
-        <p>找不到游戏 CFG 目录，请先选择 CS2 安装位置下的 game\csgo\cfg 文件夹。</p>
+      <template v-else-if="info.cfg_error">
+        <p>{{ info.cfg_error }}</p>
         <button class="text-btn" @click="showPath()"><FolderOpen :size="16" />选择目录</button>
       </template>
       <template v-else>

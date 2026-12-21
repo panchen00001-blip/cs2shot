@@ -197,6 +197,10 @@ dialog::backdrop { background: #0c152942; backdrop-filter: blur(4px); }
 dialog h3 { font-size: 14px; margin-top: 16px; }
 dialog p { line-height: 1.7; margin: 8px 0; overflow-wrap: anywhere; font-size: 13px; }
 dialog h3 + p { color: var(--icon); }
+.cfg-steps { padding-left: 1.5em; margin: 0; font-size: 13px; line-height: 1.7; }
+.cfg-steps li + li { margin-top: 4px; }
+.cfg-example { color: var(--icon); margin: 12px 0; }
+.cfg-example code { display: block; overflow-wrap: anywhere; }
 .field-row { display: flex; gap: 16px; }
 .field { display: grid; gap: 7px; margin: 14px 0 8px; font-size: 13px; flex: 1; min-width: 0; }
 .field input, .field select, .field textarea, .code-block {

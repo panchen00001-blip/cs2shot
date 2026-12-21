@@ -9,6 +9,11 @@ export interface Crosshair {
   code: string
 }
 
+// 只同步准星引用，保留按键、武器槽位和绑定顺序。
+export function replaceCode(bindings: Binding[], original: string, replacement: string) {
+  return bindings.map(b => b.code === original ? { ...b, code: replacement } : b)
+}
+
 export interface Config {
   cfg_path: string
   cycle_key: string
@@ -16,7 +21,7 @@ export interface Config {
 }
 
 export interface PathInfo {
-  cfg_exists: boolean
+  cfg_error: string | null
 }
 
 export const slots = [

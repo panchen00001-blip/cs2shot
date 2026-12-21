@@ -9,7 +9,6 @@ const props = defineProps<{
   draft: Config
   codes: string[]
   index: number
-  initial: string
   cycle: boolean
 }>()
 const emit = defineEmits<{ close: []; remove: []; submit: [binding: Binding] }>()
@@ -19,7 +18,7 @@ if (!props.cycle) taken.push(props.draft.cycle_key)
 const free = slots.findIndex((_, i) => !props.draft.bindings.some(b => b.slot === i + 1))
 const key = ref(props.cycle ? props.draft.cycle_key : old?.key ?? '')
 const slot = ref(old?.slot ?? (free + 1 || 1))
-const previous = old?.code ?? props.initial
+const previous = old?.code ?? ''
 const code = ref(props.codes.includes(previous) ? previous : '')
 const error = computed(() => {
   if (props.cycle && !key.value) return ''

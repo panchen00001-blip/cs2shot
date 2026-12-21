@@ -1,10 +1,13 @@
 use crate::{
     config::{Config, Crosshair},
     crosshair::crosshair_code_to_config,
-    file_conduct,
+    file_conduct, library_edit,
 };
 use serde::Serialize;
-use std::{collections::HashSet, path::PathBuf};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
 #[tauri::command]
 pub fn get_config() -> Result<Config, String> {
@@ -28,13 +31,32 @@ pub async fn choose_path() -> Option<PathBuf> {
 
 #[derive(Serialize)]
 pub struct PathInfo {
-    cfg_exists: bool,
+    cfg_error: Option<&'static str>,
+}
+
+// Steam 账号目录也有一个 cfg 文件夹，但游戏的 exec 从安装目录读取脚本。
+fn check_cfg_path(path: &Path) -> Result<(), &'static str> {
+    if !path.is_dir() {
+        return Err(r"找不到游戏 CFG 目录，请选择 CS2 安装目录下的 game\csgo\cfg。");
+    }
+    let mut parts = path.iter().rev();
+    for expected in ["cfg", "csgo", "game"] {
+        if !parts
+            .next()
+            .is_some_and(|part| part.eq_ignore_ascii_case(expected))
+        {
+            return Err(
+                r"请选择 CS2 安装目录下的 game\csgo\cfg。游戏的 exec 命令无法读取 Steam 账号目录 730\local\cfg 中的脚本。",
+            );
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
 pub fn inspect_paths(cfg_path: PathBuf) -> PathInfo {
     PathInfo {
-        cfg_exists: cfg_path.is_dir(),
+        cfg_error: check_cfg_path(&cfg_path).err(),
     }
 }
 
@@ -43,23 +65,42 @@ pub fn get_crosshairs() -> Result<Vec<Crosshair>, String> {
     file_conduct::read_library()
 }
 
-#[tauri::command]
-pub fn add_crosshair(name: String, code: String) -> Result<Vec<Crosshair>, String> {
+fn checked_crosshair(name: String, code: String) -> Result<Crosshair, String> {
     let name = name.trim().to_owned();
     let code = code.trim().to_owned();
     if name.is_empty() {
         return Err("请填写准星名称".into());
     }
     crosshair_code_to_config(&code).map_err(|e| e.to_string())?;
+    Ok(Crosshair { name, code })
+}
 
+#[tauri::command]
+pub fn add_crosshair(name: String, code: String) -> Result<Vec<Crosshair>, String> {
+    let item = checked_crosshair(name, code)?;
     let mut library = file_conduct::read_library()?;
-    if library.iter().any(|item| item.code == code) {
+    if library.iter().any(|entry| entry.code == item.code) {
         return Err("这条准星代码已经在库中".into());
     }
-    let item = Crosshair { name, code };
     file_conduct::append_crosshair(&item)?;
     library.push(item);
     Ok(library)
+}
+
+#[tauri::command]
+pub fn update_crosshair(
+    original: String,
+    replacement: Crosshair,
+) -> Result<Vec<Crosshair>, String> {
+    let item = checked_crosshair(replacement.name, replacement.code)?;
+    let dir = file_conduct::get_data_dir().map_err(|e| e.to_string())?;
+    library_edit::change(&dir, &original, Some(item))
+}
+
+#[tauri::command]
+pub fn delete_crosshair(code: String) -> Result<Vec<Crosshair>, String> {
+    let dir = file_conduct::get_data_dir().map_err(|e| e.to_string())?;
+    library_edit::change(&dir, &code, None)
 }
 
 fn check_bindings(config: &Config) -> Result<(), String> {
@@ -84,9 +125,7 @@ pub fn save_config(config: Config) -> Result<(), String> {
 // 分享码也会用于文件名，先校验整组输入，再开始写入。
 #[tauri::command]
 pub async fn apply_config(config: Config) -> Result<(), String> {
-    if !config.cfg_path.is_dir() {
-        return Err("请先选择有效的游戏 CFG 目录".into());
-    }
+    check_cfg_path(&config.cfg_path)?;
     if config.bindings.is_empty() {
         return Err("请至少添加一个绑定".into());
     }
@@ -128,4 +167,30 @@ pub async fn apply_config(config: Config) -> Result<(), String> {
     file_conduct::generate_switch_crosshair_config(&config)
         .map_err(|e| format!("写入按键绑定失败：{e}"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn accepts_existing_game_cfg_in_any_steam_library() {
+        let library = tempfile::tempdir().unwrap();
+        let cfg = library.path().join("自定义位置/Game/CSGO/Cfg");
+        assert!(check_cfg_path(&cfg).is_err());
+        fs::create_dir_all(&cfg).unwrap();
+        assert!(inspect_paths(cfg).cfg_error.is_none());
+    }
+
+    #[test]
+    fn rejects_existing_user_and_unrelated_cfg_folders() {
+        let steam = tempfile::tempdir().unwrap();
+        for folder in ["userdata/123/730/local/cfg", "cfg", "othergame/csgo/cfg"] {
+            let cfg = steam.path().join(folder);
+            fs::create_dir_all(&cfg).unwrap();
+            let message = inspect_paths(cfg).cfg_error.unwrap();
+            assert!(message.contains(r"game\csgo\cfg"));
+        }
+    }
 }
