@@ -1,7 +1,9 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
+mod commands;
 mod config;
 mod crosshair;
 mod file_conduct;
+
 
 #[tauri::command]
 fn greet(name: &str) -> String {
@@ -12,7 +14,14 @@ fn greet(name: &str) -> String {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
+        .invoke_handler(tauri::generate_handler![
+            greet,
+            commands::config_cmd::get_config,
+            commands::config_cmd::inspect_paths,
+            commands::config_cmd::choose_path,
+            commands::config_cmd::save_config,
+            commands::config_cmd::apply_config,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

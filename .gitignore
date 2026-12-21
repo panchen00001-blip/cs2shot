@@ -17,3 +17,6 @@
 
 # vscode配置文件
 /.vscode
+
+# 文档
+/docs
