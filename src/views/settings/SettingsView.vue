@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { CircleAlert, FileText, Folder, Pencil, Plus, Repeat2 } from '@lucide/vue'
-import type { Config, PathField, PathInfo } from '../../types/config'
+import { CircleAlert, Folder, Pencil, Plus, Repeat2 } from '@lucide/vue'
+import type { Config, PathInfo } from '../../types/config'
 import { slots } from '../../types/config'
 import { nameOf } from '../../crosshair'
 import Reticle from '../../components/Reticle.vue'
@@ -18,7 +18,7 @@ watch([bindingList, () => props.selected], () => {
 const emit = defineEmits<{
   select: [index: number]
   edit: [index: number]
-  path: [field: PathField]
+  path: []
   cycle: []
 }>()
 </script>
@@ -55,19 +55,11 @@ const emit = defineEmits<{
 
     <section class="panel paths">
       <header class="panel-head"><h2>文件位置</h2></header>
-      <button class="path" @click="emit('path', 'cfg_path')">
+      <button class="path" @click="emit('path')">
         <Folder />
         <span class="path-text">
           <span>游戏 CFG 目录 <span v-if="!info.cfg_exists && draft.cfg_path" class="warning" title="目录不存在，请重新选择"><CircleAlert :size="14" aria-label="目录不存在" /></span></span>
           <small class="truncate" :title="draft.cfg_path">{{ draft.cfg_path || '请选择 CS2 的 cfg 文件夹' }}</small>
-        </span>
-        <span class="browse">选择</span>
-      </button>
-      <button class="path" @click="emit('path', 'crosshairs_file_path')">
-        <FileText />
-        <span class="path-text">
-          <span>准星库文件 <span v-if="info.library_error && draft.crosshairs_file_path" class="warning" :title="info.library_error"><CircleAlert :size="14" aria-label="文件读取失败" /></span></span>
-          <small class="truncate" :title="draft.crosshairs_file_path">{{ draft.crosshairs_file_path || '选择保存准星代码的文本文件' }}</small>
         </span>
         <span class="browse">选择</span>
       </button>
@@ -116,7 +108,6 @@ const emit = defineEmits<{
 .paths { padding-bottom: 8px; }
 .paths .panel-head { padding-bottom: 0; min-height: calc(var(--head) - 12px); }
 .path { gap: 14px; width: calc(100% - 2 * var(--pad)); margin-inline: var(--pad); text-align: left; min-height: clamp(61px, 9.7vh, 85px); }
-.path + .path { border-top: 1px solid var(--line); }
 .path-text { display: grid; min-width: 0; gap: 4px; margin-right: auto; }
 .warning { display: inline-flex; }
 .path-text > span { display: flex; align-items: center; gap: 6px; font-weight: 500; }

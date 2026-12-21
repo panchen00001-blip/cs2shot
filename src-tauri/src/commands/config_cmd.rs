@@ -1,4 +1,8 @@
-use crate::{config::Config, crosshair::crosshair_code_to_config, file_conduct};
+use crate::{
+    config::{Config, Crosshair},
+    crosshair::crosshair_code_to_config,
+    file_conduct,
+};
 use serde::Serialize;
 use std::{collections::HashSet, path::PathBuf};
 
@@ -10,7 +14,6 @@ pub fn get_config() -> Result<Config, String> {
     if !file.try_exists().map_err(|e| e.to_string())? {
         return Ok(Config {
             cfg_path: PathBuf::new(),
-            crosshairs_file_path: "crosshairs.txt".into(),
             cycle_key: "F8".into(),
             bindings: vec![],
         });
@@ -19,42 +22,62 @@ pub fn get_config() -> Result<Config, String> {
 }
 
 #[tauri::command]
-pub async fn choose_path(kind: String) -> Result<Option<PathBuf>, String> {
-    match kind.as_str() {
-        "cfg_path" => Ok(file_conduct::select_game_file()),
-        "crosshairs_file_path" => Ok(file_conduct::select_crosshairs_file()),
-        _ => Err("未知路径类型".into()),
-    }
+pub async fn choose_path() -> Option<PathBuf> {
+    file_conduct::select_game_file()
 }
 
 #[derive(Serialize)]
 pub struct PathInfo {
     cfg_exists: bool,
-    codes: Vec<String>,
-    library_error: Option<String>,
 }
 
 #[tauri::command]
-pub async fn inspect_paths(cfg_path: PathBuf, crosshairs_file_path: PathBuf) -> PathInfo {
-    let result = match crosshairs_file_path.extension().and_then(|s| s.to_str()) {
-        Some(ext) if ext.eq_ignore_ascii_case("txt") => {
-            file_conduct::read_crosshairs(&crosshairs_file_path).map_err(|e| e.to_string())
-        }
-        _ => Err("请选择 .txt 格式的准星文件".into()),
-    };
-    let (codes, library_error) = match result {
-        Ok(codes) => (codes, None),
-        Err(error) => (vec![], Some(error)),
-    };
+pub fn inspect_paths(cfg_path: PathBuf) -> PathInfo {
     PathInfo {
         cfg_exists: cfg_path.is_dir(),
-        codes,
-        library_error,
     }
 }
 
 #[tauri::command]
+pub fn get_crosshairs() -> Result<Vec<Crosshair>, String> {
+    file_conduct::read_library()
+}
+
+#[tauri::command]
+pub fn add_crosshair(name: String, code: String) -> Result<Vec<Crosshair>, String> {
+    let name = name.trim().to_owned();
+    let code = code.trim().to_owned();
+    if name.is_empty() {
+        return Err("请填写准星名称".into());
+    }
+    crosshair_code_to_config(&code).map_err(|e| e.to_string())?;
+
+    let mut library = file_conduct::read_library()?;
+    if library.iter().any(|item| item.code == code) {
+        return Err("这条准星代码已经在库中".into());
+    }
+    let item = Crosshair { name, code };
+    file_conduct::append_crosshair(&item)?;
+    library.push(item);
+    Ok(library)
+}
+
+fn check_bindings(config: &Config) -> Result<(), String> {
+    let library = file_conduct::read_library()?;
+    for binding in &config.bindings {
+        if !library.iter().any(|item| item.code == binding.code) {
+            return Err(format!(
+                "按键 {} 对应的准星不在库中，请重新选择",
+                binding.key
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub fn save_config(config: Config) -> Result<(), String> {
+    check_bindings(&config)?;
     file_conduct::save_config(&config).map_err(|e| e.to_string())
 }
 
@@ -67,6 +90,7 @@ pub async fn apply_config(config: Config) -> Result<(), String> {
     if config.bindings.is_empty() {
         return Err("请至少添加一个绑定".into());
     }
+    check_bindings(&config)?;
     let mut keys = HashSet::new();
     let mut files = Vec::new();
     let mut names = HashSet::new();

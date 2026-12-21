@@ -1,8 +1,8 @@
-use crate::config::Config;
+use crate::config::{Config, Crosshair, CrosshairLibrary};
 use rfd::FileDialog;
-use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader};
-use std::path::{Path, PathBuf};
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::PathBuf;
 
 // 选择路径只更新前端草稿，点击保存后再写入配置。
 pub fn select_game_file() -> Option<PathBuf> {
@@ -26,28 +26,48 @@ pub fn get_data_dir() -> io::Result<PathBuf> {
     Ok(dir)
 }
 
-//选择本地存储的准星设置文件
-pub fn select_crosshairs_file() -> Option<PathBuf> {
-    FileDialog::new()
-        .set_title("请选择本地存储的准星设置文件")
-        .add_filter("文本文件", &["txt"])
-        .pick_file()
+// 路径由应用决定，用户只需选择游戏的 cfg 目录。
+fn read_library_text() -> Result<String, String> {
+    let path = get_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("crosshairs.toml");
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(String::new()),
+        Err(e) => return Err(e.to_string()),
+    };
+    Ok(text.trim_start_matches('\u{feff}').to_owned())
 }
 
-//读入本地存储的准星设置
-pub fn read_crosshairs(path: &Path) -> io::Result<Vec<String>> {
-    let file = File::open(get_data_dir()?.join(path))?;
-    let reader = BufReader::new(file);
-
-    let mut crosshairs = Vec::new();
-    for line in reader.lines() {
-        let line = line?;
-        let code = line.trim_start_matches('\u{feff}').trim();
-        if !code.is_empty() {
-            crosshairs.push(code.to_string());
-        }
+pub fn read_library() -> Result<Vec<Crosshair>, String> {
+    let text = read_library_text()?;
+    if text.trim().is_empty() {
+        return Ok(Vec::new());
     }
-    Ok(crosshairs)
+
+    let library: CrosshairLibrary =
+        toml::from_str(&text).map_err(|e| format!("准星库格式错误：{e}"))?;
+    Ok(library.crosshairs)
+}
+
+pub fn append_crosshair(item: &Crosshair) -> Result<(), String> {
+    let path = get_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("crosshairs.toml");
+    let record = toml::to_string(item).map_err(|e| e.to_string())?;
+    let addition = format!("\n[[crosshairs]]\n{}\n", record.trim_end());
+    // 先试着解析追加后的内容，避免把不兼容的 TOML 写回磁盘。
+    let combined = read_library_text()? + &addition;
+    toml::from_str::<CrosshairLibrary>(&combined)
+        .map_err(|e| format!("无法追加准星，请检查 [[crosshairs]] 格式：{e}"))?;
+
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(|e| e.to_string())?;
+    file.write_all(addition.as_bytes())
+        .map_err(|e| e.to_string())
 }
 
 //读取配置文件

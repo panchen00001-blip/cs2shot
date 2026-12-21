@@ -1,5 +1,5 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import type { Config, PathField, PathInfo } from '../types/config'
+import type { Config, Crosshair, PathInfo } from '../types/config'
 import { large, donk } from '../crosshair'
 
 export const desktop = isTauri()
@@ -7,7 +7,6 @@ export const desktop = isTauri()
 // 普通浏览器没有 Tauri IPC，仅在当前标签页中保留示例配置。
 const sample: Config = {
   cfg_path: 'D:\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\game\\csgo\\cfg',
-  crosshairs_file_path: 'data\\crosshairs.txt',
   cycle_key: 'F8',
   bindings: [{ key: '1', slot: 1, code: large }, { key: '2', slot: 2, code: donk }],
 }
@@ -19,15 +18,30 @@ export async function getConfig(): Promise<Config> {
 }
 
 export async function inspectPaths(config: Config): Promise<PathInfo> {
-  if (!desktop) return { cfg_exists: true, codes: [large, donk], library_error: null }
-  return invoke('inspect_paths', {
-    cfgPath: config.cfg_path,
-    crosshairsFilePath: config.crosshairs_file_path,
-  })
+  if (!desktop) return { cfg_exists: true }
+  return invoke('inspect_paths', { cfgPath: config.cfg_path })
 }
 
-export function choosePath(kind: PathField) {
-  return invoke<string | null>('choose_path', { kind })
+export function choosePath() {
+  return invoke<string | null>('choose_path')
+}
+
+export async function getCrosshairs(): Promise<Crosshair[]> {
+  if (desktop) return invoke('get_crosshairs')
+  const saved = sessionStorage.getItem('shot-library')
+  return saved ? JSON.parse(saved) : [
+    { name: '粉色大准星', code: large },
+    { name: 'donk准星', code: donk },
+  ]
+}
+
+export async function addCrosshair(name: string, code: string): Promise<Crosshair[]> {
+  if (desktop) return invoke('add_crosshair', { name, code })
+  const items = await getCrosshairs()
+  if (items.some(item => item.code === code)) throw new Error('这条准星代码已经在库中')
+  items.push({ name, code })
+  sessionStorage.setItem('shot-library', JSON.stringify(items))
+  return items
 }
 
 export async function saveConfig(config: Config) {

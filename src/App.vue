@@ -6,7 +6,7 @@ import {
 } from '@lucide/vue'
 import { applyConfig, choosePath, desktop } from './api/config'
 import { useConfig } from './composables/useConfig'
-import type { Binding, PathField } from './types/config'
+import type { Binding } from './types/config'
 import BindingEditor from './components/BindingEditor.vue'
 import DialogBox from './components/DialogBox.vue'
 import PreviewPanel from './components/PreviewPanel.vue'
@@ -25,13 +25,13 @@ const selected = ref(0)
 const libraryCode = ref('')
 const editing = ref(-1)
 const initialCode = ref('')
-const field = ref<PathField>('cfg_path')
 const path = ref('')
 const current = computed(() => {
-  if (page.value === 'library' && codes.value.includes(libraryCode.value)) return libraryCode.value
+  if (page.value === 'library') {
+    return codes.value.includes(libraryCode.value) ? libraryCode.value : codes.value[0] || ''
+  }
   return draft.value.bindings[selected.value]?.code || codes.value[0] || ''
 })
-const gamePath = computed(() => field.value === 'cfg_path')
 const outputCount = computed(() => new Set(draft.value.bindings.map(b => b.code)).size)
 let timer: ReturnType<typeof setTimeout>
 
@@ -48,6 +48,11 @@ function close() {
 }
 
 function edit(index: number, code = '', cycle = false) {
+  if (index < 0 && !cycle && !codes.value.length) {
+    page.value = 'library'
+    notify('请先在准星库添加一条准星')
+    return
+  }
   editing.value = index
   initialCode.value = code
   dialog.value = cycle ? 'cycle' : 'binding'
@@ -70,16 +75,15 @@ function removeBinding() {
   close()
 }
 
-function showPath(kind: PathField) {
-  field.value = kind
-  path.value = draft.value[kind]
+function showPath() {
+  path.value = draft.value.cfg_path
   error.value = ''
   dialog.value = 'path'
 }
 
 async function browse() {
   try {
-    const result = await choosePath(field.value)
+    const result = await choosePath()
     if (result) path.value = result
   } catch (e) {
     error.value = String(e)
@@ -87,7 +91,7 @@ async function browse() {
 }
 
 function commitPath() {
-  draft.value[field.value] = path.value.trim()
+  draft.value.cfg_path = path.value.trim()
   close()
 }
 
@@ -154,15 +158,15 @@ onUnmounted(() => {
     <main class="workspace wrap" :inert="busy">
       <div v-if="loading" class="empty">正在读取配置…</div>
       <section v-else-if="loadError" class="panel failure">
-        <h2>无法读取 data/config.toml</h2>
+        <h2>无法读取配置或准星库</h2>
         <p class="error">{{ loadError }}</p>
         <button class="button" @click="load">重新读取</button>
       </section>
       <template v-else>
         <SettingsView v-if="page === 'settings'" :draft="draft" :selected="selected" :info="info"
           @select="selected = $event" @edit="edit" @path="showPath" @cycle="edit(-1, '', true)" />
-        <LibraryView v-else :codes="codes" :selected="current" :bindings="draft.bindings" :error="info.library_error"
-          @select="libraryCode = $event" @file="showPath('crosshairs_file_path')" @bind="edit(-1, $event)" />
+        <LibraryView v-else :codes="codes" :selected="current" :bindings="draft.bindings"
+          @select="libraryCode = $event" @bind="edit(-1, $event)" />
         <PreviewPanel :code="current" @notify="notify" />
       </template>
     </main>
@@ -186,21 +190,17 @@ onUnmounted(() => {
     <BindingEditor v-if="dialog === 'binding' || dialog === 'cycle'" :index="editing" :draft="draft" :codes="codes"
       :cycle="dialog === 'cycle'" :initial="initialCode" @submit="update" @remove="removeBinding" @close="close" />
 
-    <DialogBox v-if="dialog === 'path'" :title="gamePath ? '游戏 CFG 目录' : '准星库文件'" @close="close">
+    <DialogBox v-if="dialog === 'path'" title="游戏 CFG 目录" @close="close">
       <form @submit.prevent="commitPath">
-        <p class="muted" v-if="gamePath">请选择 CS2 安装位置下的 game\csgo\cfg 文件夹。</p>
-        <p class="muted" v-else>每行填写一条准星代码。相对路径以应用的 data 目录为起点。</p>
-        <p v-if="!desktop" class="muted">浏览器预览只演示路径编辑，选择本地文件请在桌面应用中操作。</p>
+        <p class="muted">请选择 CS2 安装位置下的 game\csgo\cfg 文件夹。</p>
+        <p v-if="!desktop" class="muted">请在桌面应用中选择游戏目录。</p>
         <label class="field">路径
           <textarea v-model="path" spellcheck="false" rows="3" />
         </label>
         <template v-if="desktop">
-          <p v-if="path && path === draft[field] && (gamePath ? !info.cfg_exists : info.library_error)" class="error">
-            {{ gamePath ? '找不到此目录，请重新选择。' : '读取失败，' + info.library_error }}
-          </p>
+          <p v-if="path && path === draft.cfg_path && !info.cfg_exists" class="error">找不到此目录，请重新选择。</p>
           <div class="pickers">
             <button class="text-btn" type="button" @click="browse"><FolderOpen :size="16" />浏览…</button>
-            <button v-if="!gamePath" class="text-btn" type="button" @click="path = 'crosshairs.txt'">使用 data 下的 crosshairs.txt</button>
           </div>
         </template>
         <p v-if="error" class="error">{{ error }}</p>
@@ -212,7 +212,7 @@ onUnmounted(() => {
       <h3>配置按键</h3>
       <p>单击一行查看准星，双击或点铅笔编辑绑定。顺序切换键会循环使用已绑定的不同准星。</p>
       <h3>准备文件</h3>
-      <p>在「文件位置」指定游戏 CFG 目录和准星库文件。准星库使用 TXT 文本，每行一条以 CS 开头的 46 位代码。预览显示静态形状，实际大小以游戏为准。</p>
+      <p>在「文件位置」指定游戏 CFG 目录。在「准星库」逐条添加名称和分享码。准星会立即保存，底部的还原仅影响配置。预览显示静态形状，实际大小以游戏为准。</p>
       <h3>保存与应用</h3>
       <p>按 Ctrl + S 保存配置。「应用到游戏」会先保存再生成 CFG 文件，随后在 CS2 控制台执行 <code>exec switch_crosshair</code>。移除的旧按键须在游戏内手动恢复。</p>
       <p v-if="!desktop">浏览器仅用于预览。运行 <code>npm run tauri dev</code>，在桌面窗口中操作本地文件。</p>
@@ -223,7 +223,7 @@ onUnmounted(() => {
       <p v-else-if="invalid || !draft.bindings.length">{{ invalid || '请先添加一个按键绑定。' }}</p>
       <template v-else-if="!info.cfg_exists">
         <p>找不到游戏 CFG 目录，请先选择 CS2 安装位置下的 game\csgo\cfg 文件夹。</p>
-        <button class="text-btn" @click="showPath('cfg_path')"><FolderOpen :size="16" />选择目录</button>
+        <button class="text-btn" @click="showPath()"><FolderOpen :size="16" />选择目录</button>
       </template>
       <template v-else>
         <p>将保存当前配置，在以下目录写入 {{ outputCount }} 个准星文件和 <code>switch_crosshair.cfg</code>，覆盖同名文件。</p>

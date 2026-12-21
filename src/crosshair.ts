@@ -1,10 +1,16 @@
+import { computed, ref } from 'vue'
+import type { Crosshair } from './types/config'
+
 export const large = 'CSeECVnJUP3zU24U69cmcCCW22OaH7iZ7quXYosSfj5otX'
 export const donk = 'CSjr2Tvz9XsDauwU6euhQBnkOeYv9xSmTSMOnFCMzvMFhF'
 
+// 四个视图共用准星库，名称随库内容更新。
+export const library = ref<Crosshair[]>([])
+const names = computed(() => new Map(library.value.map(item => [item.code, item.name])))
+
 export function nameOf(code: string) {
-  if (code === large) return '大准星'
-  if (code === donk) return 'donk'
-  return code ? '准星 ' + code.slice(-6) : '未选择准星'
+  if (!code) return '未选择准星'
+  return names.value.get(code) ?? '未入库 · ' + code.slice(-6)
 }
 
 // 只取静态预览需要的字段。生成游戏 CFG 由 Rust 的 crosshair.rs 负责。

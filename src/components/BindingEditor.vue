@@ -19,15 +19,16 @@ if (!props.cycle) taken.push(props.draft.cycle_key)
 const free = slots.findIndex((_, i) => !props.draft.bindings.some(b => b.slot === i + 1))
 const key = ref(props.cycle ? props.draft.cycle_key : old?.key ?? '')
 const slot = ref(old?.slot ?? (free + 1 || 1))
-const code = ref(old?.code ?? (props.initial || props.codes[0] || ''))
-const choice = ref(props.codes.includes(code.value) ? code.value : '')
+const previous = old?.code ?? props.initial
+const code = ref(props.codes.includes(previous) ? previous : '')
 const error = computed(() => {
   if (props.cycle && !key.value) return ''
   if (!key.value) return '请录入按键'
   const problem = keyError(key.value, taken)
   if (problem || props.cycle) return problem
   if (!slots[slot.value - 1]) return '请选择武器槽位'
-  return decode(code.value) ? '' : '请填写有效的 46 位 CS 准星代码'
+  if (!props.codes.includes(code.value)) return '请从准星库中选择准星'
+  return decode(code.value) ? '' : '这条准星代码无效，请重新选择'
 })
 
 function capture(e: KeyboardEvent) {
@@ -64,13 +65,10 @@ function submit() {
       <small>按退格键清空，也可以粘贴按键名，例如 MOUSE4。</small>
       <template v-if="!cycle">
         <label class="field">准星
-          <select v-model="choice" @change="code = choice">
+          <select v-model="code" :disabled="!codes.length">
+            <option disabled value="">{{ codes.length ? '请选择准星' : '请先在准星库添加准星' }}</option>
             <option v-for="item in codes" :value="item" :key="item">{{ nameOf(item) }}</option>
-            <option value="">粘贴准星代码…</option>
           </select>
-        </label>
-        <label v-if="!choice" class="field">准星代码
-          <textarea v-model.trim="code" spellcheck="false" rows="2" placeholder="CS…" />
         </label>
       </template>
       <p v-if="error && (key || code && !decode(code))" class="error" role="alert">{{ error }}</p>

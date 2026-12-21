@@ -4,19 +4,19 @@ export interface Binding {
   code: string
 }
 
+export interface Crosshair {
+  name: string
+  code: string
+}
+
 export interface Config {
   cfg_path: string
-  crosshairs_file_path: string
   cycle_key: string
   bindings: Binding[]
 }
 
-export type PathField = 'cfg_path' | 'crosshairs_file_path'
-
 export interface PathInfo {
   cfg_exists: boolean
-  codes: string[]
-  library_error: string | null
 }
 
 export const slots = [
