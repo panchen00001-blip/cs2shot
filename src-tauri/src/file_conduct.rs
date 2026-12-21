@@ -4,6 +4,8 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::PathBuf;
 
+pub const SWITCH_CFG: &str = "switch_crosshair.cfg";
+
 // 选择路径只更新前端草稿，点击保存后再写入配置。
 pub fn select_game_file() -> Option<PathBuf> {
     FileDialog::new()
@@ -101,15 +103,9 @@ pub fn generate_switch_crosshair_config(config: &Config) -> io::Result<String> {
         cfg.push_str(&command);
     }
 
-    // 顺序切换只改变准星，不切换武器。同一准星只进入循环一次。
-    if !config.cycle_key.is_empty() && !config.bindings.is_empty() {
-        let mut seen = std::collections::HashSet::new();
-        let codes: Vec<_> = config
-            .bindings
-            .iter()
-            .map(|binding| &binding.code)
-            .filter(|code| seen.insert(*code))
-            .collect();
+    // 池里的顺序就是轮换顺序，轮换只切准星。
+    if config.cycle_enabled() {
+        let codes = &config.cycle_pool;
         for (i, code) in codes.iter().enumerate() {
             let next = (i + 1) % codes.len();
             cfg.push_str(&format!(
@@ -119,7 +115,7 @@ pub fn generate_switch_crosshair_config(config: &Config) -> io::Result<String> {
         cfg.push_str("alias \"cs2shot_next\" \"cs2shot_0\"\n");
         cfg.push_str(&format!("bind \"{}\" \"cs2shot_next\"\n", config.cycle_key));
     }
-    let cfg_file_path = config.cfg_path.join("switch_crosshair.cfg");
+    let cfg_file_path = config.cfg_path.join(SWITCH_CFG);
     std::fs::write(&cfg_file_path, &cfg)?;
 
     Ok(cfg)

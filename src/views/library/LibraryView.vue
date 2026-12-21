@@ -5,13 +5,13 @@ import { nameOf, decode, library } from '../../crosshair'
 import { addCrosshair, deleteCrosshair, desktop, updateCrosshair } from '../../api/config'
 import DialogBox from '../../components/DialogBox.vue'
 import Reticle from '../../components/Reticle.vue'
-import type { Binding } from '../../types/config'
+import { usesOf, type Config } from '../../types/config'
 
 const props = defineProps<{
   codes: string[]
   selected: string
-  bindings: Binding[]
-  savedBindings: Binding[]
+  draft: Config
+  saved: Config | null
 }>()
 const emit = defineEmits<{
   select: [code: string]
@@ -29,12 +29,9 @@ const name = ref('')
 const code = ref('')
 const problem = ref('')
 
-function keysFor(bindings: Binding[]) {
-  return bindings.filter(b => b.code === original.value).map(b => b.key)
-}
-
-const draftKeys = computed(() => keysFor(props.bindings))
-const usedKeys = computed(() => [...new Set([...keysFor(props.savedBindings), ...draftKeys.value])])
+const draftUses = computed(() => usesOf(props.draft, original.value))
+const savedUses = computed(() => usesOf(props.saved, original.value))
+const inUse = computed(() => draftUses.value.length > 0 || savedUses.value.length > 0)
 
 function openForm(action: 'add' | 'edit' | 'delete', target = '') {
   original.value = target
@@ -49,7 +46,7 @@ function close() {
 }
 
 async function remove() {
-  if (saving.value || usedKeys.value.length) return
+  if (saving.value || inUse.value) return
   const index = filtered.value.indexOf(original.value)
   const neighbor = filtered.value[index + 1] ?? filtered.value[index - 1] ?? ''
   const wasSelected = props.selected === original.value
@@ -130,9 +127,9 @@ async function submit() {
     </div>
   </section>
 
-  <DialogBox v-if="mode === 'delete' && usedKeys.length" title="请先解除绑定" @close="close">
-    <p v-if="draftKeys.length">按键 {{ usedKeys.join('、') }} 正在使用「{{ name }}」。请在「按键配置」中移除相关绑定或改选其他准星，保存配置后再删除。</p>
-    <p v-else>已保存的配置中，按键 {{ usedKeys.join('、') }} 仍绑定「{{ name }}」。请先保存当前配置，再删除准星。</p>
+  <DialogBox v-if="mode === 'delete' && inUse" title="准星仍在使用" @close="close">
+    <p v-if="draftUses.length">{{ draftUses.join('、') }} 正在使用「{{ name }}」。请前往「按键配置」移除相关引用，保存配置后再删除。</p>
+    <p v-else>已保存的配置中，{{ savedUses.join('、') }} 仍在使用「{{ name }}」。请先保存当前配置，再删除准星。</p>
     <div class="actions">
       <button class="button" @click="close">取消</button>
       <button class="button primary" @click="emit('settings')">前往按键配置</button>

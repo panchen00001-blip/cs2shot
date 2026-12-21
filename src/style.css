@@ -214,8 +214,12 @@ dialog h3 + p { color: var(--icon); }
 .field input, .field select { height: 42px; }
 .field textarea { resize: vertical; font-family: var(--mono); }
 .code-block { display: block; word-break: break-all; user-select: all; }
+.cfg-location { word-break: normal; overflow-wrap: anywhere; }
 .actions { display: flex; gap: 10px; margin-top: 24px; justify-content: flex-end; }
 .actions .danger { margin-right: auto; }
+.apply-actions { flex-wrap: wrap; }
+.apply-actions .button { padding-inline: 14px; }
+.apply-actions .button:first-child { margin-right: auto; }
 @media (max-width: 940px) {
   .app { --pad: 16px; --space: 14px; }
   .wrap { width: calc(100% - 32px); }

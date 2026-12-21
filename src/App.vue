@@ -2,11 +2,11 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   CheckCircle2, CircleHelp, FolderOpen, Gamepad2, Grid2X2, Keyboard,
-  Moon, Sun, Undo2, X,
+  Moon, Play, Sun, Undo2, X,
 } from '@lucide/vue'
-import { applyConfig, choosePath, desktop, inspectPaths } from './api/config'
+import { applyConfig, choosePath, desktop, inspectPaths, type ApplyResult } from './api/config'
 import { useConfig } from './composables/useConfig'
-import type { Binding } from './types/config'
+import { activeCodes, type Binding } from './types/config'
 import BindingEditor from './components/BindingEditor.vue'
 import DialogBox from './components/DialogBox.vue'
 import PreviewPanel from './components/PreviewPanel.vue'
@@ -14,11 +14,14 @@ import LibraryView from './views/library/LibraryView.vue'
 import SettingsView from './views/settings/SettingsView.vue'
 import './style.css'
 
-const { draft, info, codes, invalid, loading, loadError, dirty, load, save, restore, savedBindings, syncBindings } = useConfig()
+const { draft, info, codes, invalid, loading, loadError, dirty, load, save, restore, savedConfig, syncCodes } = useConfig()
 const page = ref<'settings' | 'library'>('settings')
 const dialog = ref<'binding' | 'cycle' | 'path' | 'help' | 'apply' | 'done' | null>(null)
 const dark = ref(false)
-const busy = ref(false)
+type Operation = 'save' | 'apply' | 'launch'
+const operation = ref<Operation | null>(null)
+const busy = computed(() => operation.value !== null)
+const applyResult = ref<ApplyResult>({ status: 'written' })
 const message = ref('')
 const error = ref('')
 const selected = ref(0)
@@ -29,9 +32,9 @@ const current = computed(() => {
   if (page.value === 'library') {
     return codes.value.includes(libraryCode.value) ? libraryCode.value : codes.value[0] || ''
   }
-  return draft.value.bindings[selected.value]?.code || codes.value[0] || ''
+  return draft.value.bindings[selected.value]?.code || draft.value.cycle_pool[0] || codes.value[0] || ''
 })
-const outputCount = computed(() => new Set(draft.value.bindings.map(b => b.code)).size)
+const outputCount = computed(() => activeCodes(draft.value).size)
 let timer: ReturnType<typeof setTimeout>
 
 function notify(text: string) {
@@ -57,13 +60,16 @@ function edit(index: number, cycle = false) {
 }
 
 function update(binding: Binding) {
-  if (dialog.value === 'cycle') draft.value.cycle_key = binding.key
-  else {
-    const list = draft.value.bindings
-    selected.value = editing.value < 0 ? list.length : editing.value
-    list[selected.value] = binding
-    page.value = 'settings'
-  }
+  const list = draft.value.bindings
+  selected.value = editing.value < 0 ? list.length : editing.value
+  list[selected.value] = binding
+  page.value = 'settings'
+  close()
+}
+
+function updateCycle(key: string, pool: string[]) {
+  draft.value.cycle_key = key
+  draft.value.cycle_pool = pool
   close()
 }
 
@@ -109,18 +115,19 @@ async function commitPath() {
   close()
 }
 
-async function persist(apply = false) {
+async function persist(action: Operation = 'save') {
   if (busy.value) return
   if (invalid.value) return notify(invalid.value)
-  if (apply && (!desktop || info.value.cfg_error || !draft.value.bindings.length)) return
-  busy.value = true
+  const apply = action !== 'save'
+  if (apply && (!desktop || info.value.cfg_error || !outputCount.value)) return
+  operation.value = action
   error.value = ''
   let writingGame = false
   try {
     if (dirty.value || !apply) await save()
     if (apply) {
       writingGame = true
-      await applyConfig(draft.value)
+      applyResult.value = await applyConfig(draft.value, action === 'launch')
       dialog.value = 'done'
     } else {
       notify(desktop ? '配置已保存' : '配置已保存在当前浏览器标签页')
@@ -130,7 +137,7 @@ async function persist(apply = false) {
     if (apply) error.value = text
     else notify(text)
   } finally {
-    busy.value = false
+    operation.value = null
   }
 }
 
@@ -179,8 +186,8 @@ onUnmounted(() => {
       <template v-else>
         <SettingsView v-if="page === 'settings'" :draft="draft" :selected="selected" :info="info"
           @select="selected = $event" @edit="edit" @path="showPath" @cycle="edit(-1, true)" />
-        <LibraryView v-else :codes="codes" :selected="current" :bindings="draft.bindings" :saved-bindings="savedBindings"
-          @select="libraryCode = $event" @replace-code="syncBindings" @settings="page = 'settings'" />
+        <LibraryView v-else :codes="codes" :selected="current" :draft="draft" :saved="savedConfig"
+          @select="libraryCode = $event" @replace-code="syncCodes" @settings="page = 'settings'" />
         <PreviewPanel :code="current" @notify="notify" />
       </template>
     </main>
@@ -202,7 +209,7 @@ onUnmounted(() => {
     <div v-if="message" class="toast" role="status">{{ message }}<button aria-label="关闭提示" @click="message = ''"><X :size="14" /></button></div>
 
     <BindingEditor v-if="dialog === 'binding' || dialog === 'cycle'" :index="editing" :draft="draft" :codes="codes"
-      :cycle="dialog === 'cycle'" @submit="update" @remove="removeBinding" @close="close" />
+      :cycle="dialog === 'cycle'" @submit="update" @submit-cycle="updateCycle" @remove="removeBinding" @close="close" />
 
     <DialogBox v-if="dialog === 'path'" title="游戏 CFG 目录" @close="close">
       <form @submit.prevent="commitPath">
@@ -231,35 +238,47 @@ onUnmounted(() => {
 
     <DialogBox v-if="dialog === 'help'" title="使用帮助" @close="close">
       <h3>配置按键</h3>
-      <p>单击一行查看准星，双击或点铅笔编辑绑定。顺序切换键会循环使用已绑定的不同准星。</p>
+      <p>单击一行查看准星，双击或点铅笔编辑绑定。点「轮换池」单独选择准星并排序，清空轮换键可暂停轮换。</p>
       <h3>准备文件</h3>
-      <p>在「文件位置」指定游戏 CFG 目录。准星库中的修改会立即保存，按键和武器槽位保持不变。删除准星前，请先在「按键配置」中解除相关绑定并保存。预览显示静态形状，实际大小以游戏为准。</p>
+      <p>在「文件位置」指定游戏 CFG 目录。准星库中的修改会立即保存，按键和武器槽位保持不变。删除准星前，请先在「按键配置」解除相关绑定、移出轮换池并保存。预览显示静态形状，实际大小以游戏为准。</p>
       <h3>保存与应用</h3>
-      <p>按 Ctrl + S 保存配置。「应用到游戏」会先保存再生成 CFG 文件，随后在 CS2 控制台执行 <code>exec switch_crosshair</code>。移除的旧按键须在游戏内手动恢复。</p>
+      <p>按 Ctrl + S 保存配置。在「应用到游戏」中选择「保存并启动 CS2」，Steam 会在本次启动时加载配置。此操作不会修改长期启动选项或 <code>autoexec.cfg</code>。</p>
+      <p>如果 CS2 已在运行，选择「保存并写入」，再在游戏控制台执行 <code>exec switch_crosshair</code>。移除的旧按键须在游戏内手动恢复。</p>
       <p v-if="!desktop">浏览器仅用于预览。运行 <code>npm run tauri dev</code>，在桌面窗口中操作本地文件。</p>
     </DialogBox>
 
     <DialogBox v-if="dialog === 'apply'" title="应用到游戏" @close="close">
       <p v-if="!desktop">浏览器无法写入游戏目录。请运行 <code>npm run tauri dev</code>，在弹出的桌面窗口里打开你的实际配置。</p>
-      <p v-else-if="invalid || !draft.bindings.length">{{ invalid || '请先添加一个按键绑定。' }}</p>
-      <template v-else-if="info.cfg_error">
+      <p v-else-if="invalid || !outputCount">{{ invalid || '请添加按键绑定，或设置轮换键并添加池成员。' }}</p>
+      <template v-else-if="info.cfg_error && !busy">
         <p>{{ info.cfg_error }}</p>
         <button class="text-btn" @click="showPath()"><FolderOpen :size="16" />选择目录</button>
       </template>
       <template v-else>
         <p>将保存当前配置，在以下目录写入 {{ outputCount }} 个准星文件和 <code>switch_crosshair.cfg</code>，覆盖同名文件。</p>
-        <code class="code-block">{{ draft.cfg_path }}</code>
-        <p class="muted">执行 CFG 会重新绑定所选按键，移除的旧按键须在游戏内手动恢复。</p>
+        <code class="code-block cfg-location">{{ draft.cfg_path }}</code>
+        <p>「保存并启动 CS2」会通过 Steam 启动游戏，仅在这次启动时自动加载配置。游戏已打开时，请选「保存并写入」。</p>
+        <p class="muted">加载后将重新绑定所选按键，移除的旧按键须在游戏内手动恢复。</p>
         <p v-if="error" role="alert" class="error">{{ error }}</p>
-        <div class="actions">
+        <div class="actions apply-actions">
           <button class="button" :disabled="busy" @click="close">取消</button>
-          <button class="button primary" :disabled="busy" @click="persist(true)">{{ busy ? '正在写入…' : '保存并写入' }}</button>
+          <button class="button" :disabled="busy" @click="persist('apply')">{{ operation === 'apply' ? '正在写入…' : '保存并写入' }}</button>
+          <button class="button primary" :disabled="busy" @click="persist('launch')">
+            <Play :size="15" />{{ operation === 'launch' ? '正在启动…' : '保存并启动 CS2' }}
+          </button>
         </div>
       </template>
     </DialogBox>
-    <DialogBox v-if="dialog === 'done'" title="CFG 文件已写入" @close="close">
-      <p>请在 CS2 控制台执行以下命令，让按键绑定生效。</p>
-      <code class="code-block">exec switch_crosshair</code>
+    <DialogBox v-if="dialog === 'done'" :title="applyResult.status === 'launch_requested' ? '已请求 Steam 启动 CS2' : 'CFG 文件已写入'" @close="close">
+      <template v-if="applyResult.status === 'launch_requested'">
+        <p>CFG 文件已写入。若 Steam 弹出启动确认，请确认后继续。</p>
+        <p class="muted">自动加载仅限本次启动，Steam 启动选项保持不变。</p>
+      </template>
+      <template v-else>
+        <p v-if="applyResult.status === 'launch_skipped'" role="status">{{ applyResult.reason }}</p>
+        <p>请在 CS2 控制台执行以下命令，让按键绑定生效。</p>
+        <code class="code-block">exec switch_crosshair</code>
+      </template>
       <div class="actions"><button class="button primary" @click="close">完成</button></div>
     </DialogBox>
   </div>

@@ -553,6 +553,7 @@ dependencies = [
  "tempfile",
  "toml",
  "toml_edit",
+ "winreg",
 ]
 
 [[package]]

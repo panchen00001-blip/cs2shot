@@ -1,19 +1,24 @@
 import { computed, ref, watch } from 'vue'
 import { getConfig, getCrosshairs, inspectPaths, saveConfig } from '../api/config'
-import { slots, keyError, replaceCode, type Binding, type Config, type PathInfo } from '../types/config'
+import { slots, keyError, cycleEnabled, replaceCode, type Config, type PathInfo } from '../types/config'
 import { decode, library } from '../crosshair'
 
 export function useConfig() {
-  const draft = ref<Config>({ cfg_path: '', cycle_key: '', bindings: [] })
+  const draft = ref<Config>({ cfg_path: '', cycle_key: '', cycle_pool: [], bindings: [] })
   const saved = ref('')
-  const savedBindings = computed<Binding[]>(() => saved.value ? JSON.parse(saved.value).bindings : [])
+  const savedConfig = computed<Config | null>(() => saved.value ? JSON.parse(saved.value) : null)
   const info = ref<PathInfo>({ cfg_error: '正在检查游戏目录…' })
   const loading = ref(true)
   const loadError = ref('')
   const dirty = computed(() => !!saved.value && JSON.stringify(draft.value) !== saved.value)
   const codes = computed(() => library.value.map(item => item.code))
   const invalid = computed(() => {
-    const keys = draft.value.cycle_key ? [draft.value.cycle_key] : []
+    const pool = draft.value.cycle_pool
+    if (new Set(pool).size !== pool.length) return '轮换池中有重复的准星'
+    if (pool.some(code => !codes.value.includes(code) || !decode(code))) {
+      return '请在轮换池移除失效的准星'
+    }
+    const keys = cycleEnabled(draft.value) ? [draft.value.cycle_key] : []
     if (keys.length && keyError(keys[0], [])) return '请检查顺序切换按键'
     for (const [i, item] of draft.value.bindings.entries()) {
       if (!codes.value.includes(item.code)) return '按键 ' + item.key + ' 的准星不在库中，请重新选择'
@@ -63,12 +68,12 @@ export function useConfig() {
   }
 
   // 准星库已保存，分别更新上次保存的配置和草稿，保留其余未保存的修改。
-  function syncBindings(original: string, replacement: string) {
+  function syncCodes(original: string, replacement: string) {
     const snapshot: Config = JSON.parse(saved.value)
-    snapshot.bindings = replaceCode(snapshot.bindings, original, replacement)
+    replaceCode(snapshot, original, replacement)
     saved.value = JSON.stringify(snapshot)
-    draft.value.bindings = replaceCode(draft.value.bindings, original, replacement)
+    replaceCode(draft.value, original, replacement)
   }
 
-  return { draft, info, dirty, codes, invalid, loading, loadError, load, save, restore, savedBindings, syncBindings }
+  return { draft, info, dirty, codes, invalid, loading, loadError, load, save, restore, savedConfig, syncCodes }
 }

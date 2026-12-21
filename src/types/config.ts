@@ -9,15 +9,37 @@ export interface Crosshair {
   code: string
 }
 
-// 只同步准星引用，保留按键、武器槽位和绑定顺序。
-export function replaceCode(bindings: Binding[], original: string, replacement: string) {
-  return bindings.map(b => b.code === original ? { ...b, code: replacement } : b)
-}
-
 export interface Config {
   cfg_path: string
   cycle_key: string
+  cycle_pool: string[]
   bindings: Binding[]
+}
+
+export function cycleEnabled(config: Config) {
+  return !!config.cycle_key && config.cycle_pool.length > 0
+}
+
+// 生成文件时只计算实际启用的准星。两处共用同一条代码时只计一次。
+export function activeCodes(config: Config) {
+  const codes = new Set(config.bindings.map(b => b.code))
+  if (cycleEnabled(config)) {
+    for (const code of config.cycle_pool) codes.add(code)
+  }
+  return codes
+}
+
+// 删除时要保护所有已保存的引用，包括暂时关闭的轮换池。
+export function usesOf(config: Config | null, code: string) {
+  if (!config) return []
+  const uses = config.bindings.filter(b => b.code === code).map(b => '按键 ' + b.key)
+  if (config.cycle_pool.includes(code)) uses.push('轮换池')
+  return uses
+}
+
+export function replaceCode(config: Config, original: string, replacement: string) {
+  config.bindings = config.bindings.map(b => b.code === original ? { ...b, code: replacement } : b)
+  config.cycle_pool = config.cycle_pool.map(code => code === original ? replacement : code)
 }
 
 export interface PathInfo {

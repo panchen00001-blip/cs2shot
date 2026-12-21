@@ -1,5 +1,5 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import { replaceCode, type Config, type Crosshair, type PathInfo } from '../types/config'
+import { replaceCode, usesOf, type Config, type Crosshair, type PathInfo } from '../types/config'
 import { large, donk } from '../crosshair'
 
 export const desktop = isTauri()
@@ -8,13 +8,17 @@ export const desktop = isTauri()
 const sample: Config = {
   cfg_path: 'D:\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\game\\csgo\\cfg',
   cycle_key: 'F8',
+  cycle_pool: [],
   bindings: [{ key: '1', slot: 1, code: large }, { key: '2', slot: 2, code: donk }],
 }
 
 export async function getConfig(): Promise<Config> {
   if (desktop) return invoke('get_config')
   const saved = sessionStorage.getItem('shot-preview')
-  return saved ? JSON.parse(saved) : structuredClone(sample)
+  if (!saved) return structuredClone(sample)
+  const config: Config = JSON.parse(saved)
+  config.cycle_pool ??= []
+  return config
 }
 
 export async function inspectPaths(cfgPath: string): Promise<PathInfo> {
@@ -55,8 +59,8 @@ export async function updateCrosshair(original: string, replacement: Crosshair):
   const previous = sessionStorage.getItem('shot-library')
   sessionStorage.setItem('shot-library', JSON.stringify(items))
   try {
-    if (original !== replacement.code && config.bindings.some(b => b.code === original)) {
-      config.bindings = replaceCode(config.bindings, original, replacement.code)
+    if (original !== replacement.code && usesOf(config, original).length) {
+      replaceCode(config, original, replacement.code)
       await saveConfig(config)
     }
   } catch (error) {
@@ -70,7 +74,7 @@ export async function updateCrosshair(original: string, replacement: Crosshair):
 export async function deleteCrosshair(code: string): Promise<Crosshair[]> {
   if (desktop) return invoke('delete_crosshair', { code })
   const config = await getConfig()
-  if (config.bindings.some(b => b.code === code)) throw new Error('请先解除绑定并保存配置')
+  if (usesOf(config, code).length) throw new Error('请先解除相关绑定或移出轮换池并保存配置')
   const items = (await getCrosshairs()).filter(item => item.code !== code)
   sessionStorage.setItem('shot-library', JSON.stringify(items))
   return items
@@ -81,6 +85,11 @@ export async function saveConfig(config: Config) {
   else sessionStorage.setItem('shot-preview', JSON.stringify(config))
 }
 
-export function applyConfig(config: Config) {
-  return invoke<void>('apply_config', { config })
+export type ApplyResult =
+  | { status: 'written' }
+  | { status: 'launch_requested' }
+  | { status: 'launch_skipped'; reason: string }
+
+export function applyConfig(config: Config, launch = false) {
+  return invoke<ApplyResult>('apply_config', { config, launch })
 }

@@ -2,7 +2,7 @@
 import { ref, watch } from 'vue'
 import { CircleAlert, Folder, Pencil, Plus, Repeat2 } from '@lucide/vue'
 import type { Config, PathInfo } from '../../types/config'
-import { slots } from '../../types/config'
+import { cycleEnabled, slots } from '../../types/config'
 import { nameOf } from '../../crosshair'
 import Reticle from '../../components/Reticle.vue'
 import Weapon from '../../components/Weapon.vue'
@@ -47,8 +47,9 @@ const emit = defineEmits<{
         <button v-if="!draft.bindings.length" class="empty" @click="emit('edit', -1)">添加第一个按键绑定</button>
       </div>
       <button class="cycle" @click="emit('cycle')">
-        <Repeat2 /><span>顺序切换准星</span>
-        <kbd v-if="draft.cycle_key">{{ draft.cycle_key }}</kbd><small v-else>未设置</small>
+        <Repeat2 /><span>轮换池 · {{ draft.cycle_pool.length }}</span>
+        <kbd v-if="cycleEnabled(draft)">{{ draft.cycle_key }}</kbd>
+        <small v-else>{{ draft.cycle_pool.length ? '已暂停' : '未启用' }}</small>
         <Pencil :size="16" />
       </button>
     </section>

@@ -4,6 +4,7 @@ mod config;
 mod crosshair;
 mod file_conduct;
 mod library_edit;
+mod steam;
 
 
 #[tauri::command]

@@ -27,30 +27,42 @@ fn changed_config(
         Err(e) => return Err(e.to_string()),
     };
     let config: Config = toml::from_str(&text).map_err(|e| format!("无法检查绑定：{e}"))?;
-    let Some(binding) = config.bindings.iter().find(|b| b.code == original) else {
+    let bound = config.bindings.iter().any(|b| b.code == original);
+    let pooled = config.cycle_pool.iter().any(|code| code == original);
+    if !bound && !pooled {
         return Ok(None);
-    };
+    }
     let Some(new_code) = new_code else {
-        return Err(format!(
-            "按键 {} 仍在使用这条准星，请先解绑并保存配置",
-            binding.key
-        ));
+        return Err("配置仍在使用这条准星，请先解除相关绑定或从轮换池移除，再保存配置".into());
     };
 
     let mut doc = text.parse::<DocumentMut>().map_err(|e| e.to_string())?;
-    let rows = doc
-        .get_mut("bindings")
-        .and_then(|v| v.as_array_of_tables_mut())
-        .ok_or("无法更新配置中的 [[bindings]]")?;
-    for row in rows.iter_mut() {
-        if row["code"].as_str() == Some(original) {
-            row["code"] = value(new_code);
+    if bound {
+        let rows = doc
+            .get_mut("bindings")
+            .and_then(|v| v.as_array_of_tables_mut())
+            .ok_or("无法更新配置中的 [[bindings]]")?;
+        for row in rows.iter_mut() {
+            if row["code"].as_str() == Some(original) {
+                row["code"] = value(new_code);
+            }
+        }
+    }
+    if pooled {
+        let pool = doc
+            .get_mut("cycle_pool")
+            .and_then(|v| v.as_array_mut())
+            .ok_or("无法更新配置中的 cycle_pool")?;
+        for code in pool.iter_mut() {
+            if code.as_str() == Some(original) {
+                *code = new_code.into();
+            }
         }
     }
     Ok(Some(doc.to_string()))
 }
 
-/// 按原分享码定位一条准星。replacement 为 None 时删除，只允许删除未绑定的准星。
+/// 按原分享码定位一条准星。只有绑定和轮换池都没有引用时才允许删除。
 pub fn change(
     dir: &Path,
     original: &str,
@@ -150,6 +162,31 @@ code = "A"
             fs::read_to_string(config).unwrap(),
             CONFIG.replace("\"A\"", "\"C\"")
         );
+    }
+
+    #[test]
+    fn pool_entries_are_protected_even_with_the_key_cleared() {
+        let dir = setup();
+        let path = dir.path().join("config.toml");
+        let source = "cfg_path = 'cfg'\ncycle_key = ''\ncycle_pool = ['B', 'A']\n";
+        fs::write(&path, source).unwrap();
+        assert!(change(dir.path(), "A", None).is_err());
+        change(dir.path(), "A", Some(item("C"))).unwrap();
+        let config: Config = toml::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(config.cycle_pool, ["B", "C"]);
+        assert!(config.bindings.is_empty());
+    }
+
+    #[test]
+    fn updating_a_shared_code_keeps_both_orders() {
+        let dir = setup();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, format!("cycle_pool = ['B', 'A']\n{CONFIG}")).unwrap();
+        change(dir.path(), "A", Some(item("C"))).unwrap();
+        let config: Config = toml::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(config.cycle_pool, ["B", "C"]);
+        assert_eq!(config.bindings[0].code, "C");
+        assert_eq!(config.bindings[1].code, "C");
     }
 
     #[test]
