@@ -186,11 +186,15 @@ fn write_game_files(config: &Config, library: &[Crosshair]) -> Result<(), String
         let content = crosshair_code_to_config(code).map_err(|e| e.to_string())?;
         files.push((code, content));
     }
+    // 保留配置中的游戏 cfg 根目录。全部校验通过后才创建程序自己的输出目录。
+    let dir = config.cfg_path.join(file_conduct::SCRIPT_DIR);
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("无法创建准星目录 {}：{e}", dir.display()))?;
     for (code, content) in files {
-        file_conduct::generate_crosshair_config(config.cfg_path.clone(), code, content)
+        file_conduct::generate_crosshair_config(&dir, code, &content)
             .map_err(|e| format!("写入准星失败：{e}"))?;
     }
-    file_conduct::generate_switch_crosshair_config(config)
+    file_conduct::generate_switch_crosshair_config(&dir, config)
         .map_err(|e| format!("写入按键绑定失败：{e}"))?;
     Ok(())
 }
@@ -253,14 +257,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (config, library) = example(dir.path());
         write_game_files(&config, &library).unwrap();
-        let cfg = &config.cfg_path;
-        let script = fs::read_to_string(cfg.join(file_conduct::SWITCH_CFG)).unwrap();
-        assert!(script.contains(&format!("bind \"2\" \"slot2; exec {B}\"")));
+        let cfg = config.cfg_path.join("cs2shot");
+        assert_eq!(fs::read_dir(&config.cfg_path).unwrap().count(), 1);
+        let script = fs::read_to_string(cfg.join("switch_crosshair.cfg")).unwrap();
+        assert!(script.contains(&format!("bind \"1\" \"slot1; exec cs2shot/{A}\"")));
+        assert!(script.contains(&format!("bind \"2\" \"slot2; exec cs2shot/{B}\"")));
         assert!(script.contains(&format!(
-            "alias \"cs2shot_0\" \"exec {C}; alias cs2shot_next cs2shot_1\""
+            "alias \"cs2shot_0\" \"exec cs2shot/{C}; alias cs2shot_next cs2shot_1\""
         )));
         assert!(script.contains(&format!(
-            "alias \"cs2shot_1\" \"exec {A}; alias cs2shot_next cs2shot_0\""
+            "alias \"cs2shot_1\" \"exec cs2shot/{A}; alias cs2shot_next cs2shot_0\""
         )));
         assert!(
             !script
@@ -274,12 +280,51 @@ mod tests {
     }
 
     #[test]
+    fn reapply_updates_only_the_cs2shot_scripts() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut config, library) = example(dir.path());
+        let root = &config.cfg_path;
+        let existing = [
+            root.join("autoexec.cfg"),
+            root.join("switch_crosshair.cfg"),
+            root.join(format!("{A}.cfg")),
+        ];
+        for path in &existing {
+            fs::write(path, "exec practice\r\n").unwrap();
+        }
+        write_game_files(&config, &library).unwrap();
+        config.bindings[0].key = "MOUSE4".into();
+        write_game_files(&config, &library).unwrap();
+
+        let output = root.join("cs2shot");
+        let script = fs::read_to_string(output.join("switch_crosshair.cfg")).unwrap();
+        assert!(script.contains(&format!("bind \"MOUSE4\" \"slot1; exec cs2shot/{A}\"")));
+        assert!(!script.contains("bind \"1\""));
+        assert_eq!(fs::read_dir(output).unwrap().count(), 4);
+        for path in existing {
+            assert_eq!(fs::read(path).unwrap(), b"exec practice\r\n");
+        }
+    }
+
+    #[test]
+    fn output_directory_conflict_does_not_fall_back_to_the_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, library) = example(dir.path());
+        let conflict = config.cfg_path.join("cs2shot");
+        fs::write(&conflict, "keep").unwrap();
+        assert!(write_game_files(&config, &library).is_err());
+        assert_eq!(fs::read_to_string(conflict).unwrap(), "keep");
+        assert_eq!(fs::read_dir(&config.cfg_path).unwrap().count(), 1);
+    }
+
+    #[test]
     fn only_pool_no_weapon_binds() {
         let dir = tempfile::tempdir().unwrap();
         let (mut config, library) = example(dir.path());
         config.bindings.clear();
         write_game_files(&config, &library).unwrap();
-        let script = fs::read_to_string(config.cfg_path.join(file_conduct::SWITCH_CFG)).unwrap();
+        let script =
+            fs::read_to_string(config.cfg_path.join("cs2shot/switch_crosshair.cfg")).unwrap();
         assert!(script.contains("bind \"F8\" \"cs2shot_next\""));
         assert!(!script.contains("slot"));
         config.cycle_key.clear();
@@ -294,7 +339,8 @@ mod tests {
         assert!(old.cycle_pool.is_empty());
         config.cycle_pool.clear();
         write_game_files(&config, &library).unwrap();
-        let script = fs::read_to_string(config.cfg_path.join(file_conduct::SWITCH_CFG)).unwrap();
+        let script =
+            fs::read_to_string(config.cfg_path.join("cs2shot/switch_crosshair.cfg")).unwrap();
         assert!(!script.contains("alias"));
         assert!(!script.contains("F8"));
     }

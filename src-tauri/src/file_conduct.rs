@@ -2,9 +2,15 @@ use crate::config::{Config, Crosshair, CrosshairLibrary};
 use rfd::FileDialog;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+pub const SCRIPT_DIR: &str = "cs2shot";
 pub const SWITCH_CFG: &str = "switch_crosshair.cfg";
+
+// CS2 的 exec 和 Steam 的 +exec 都从游戏 cfg 目录解析路径，统一使用正斜杠。
+pub fn exec_path(name: &str) -> String {
+    format!("{SCRIPT_DIR}/{name}")
+}
 
 // 选择路径只更新前端草稿，点击保存后再写入配置。
 pub fn select_game_file() -> Option<PathBuf> {
@@ -90,14 +96,16 @@ pub fn save_config(config: &Config) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-//生成切换准星的配置文件
-pub fn generate_switch_crosshair_config(config: &Config) -> io::Result<String> {
+// 绑定脚本和它引用的准星文件放在同一子目录。
+pub fn generate_switch_crosshair_config(dir: &Path, config: &Config) -> io::Result<()> {
     let mut cfg = String::new();
 
     for binding in &config.bindings {
         let command = format!(
             "bind \"{}\" \"slot{}; exec {}\"\n",
-            binding.key, binding.slot, binding.code
+            binding.key,
+            binding.slot,
+            exec_path(&binding.code)
         );
 
         cfg.push_str(&command);
@@ -108,26 +116,17 @@ pub fn generate_switch_crosshair_config(config: &Config) -> io::Result<String> {
         let codes = &config.cycle_pool;
         for (i, code) in codes.iter().enumerate() {
             let next = (i + 1) % codes.len();
+            let script = exec_path(code);
             cfg.push_str(&format!(
-                "alias \"cs2shot_{i}\" \"exec {code}; alias cs2shot_next cs2shot_{next}\"\n"
+                "alias \"cs2shot_{i}\" \"exec {script}; alias cs2shot_next cs2shot_{next}\"\n"
             ));
         }
         cfg.push_str("alias \"cs2shot_next\" \"cs2shot_0\"\n");
         cfg.push_str(&format!("bind \"{}\" \"cs2shot_next\"\n", config.cycle_key));
     }
-    let cfg_file_path = config.cfg_path.join(SWITCH_CFG);
-    std::fs::write(&cfg_file_path, &cfg)?;
-
-    Ok(cfg)
+    fs::write(dir.join(SWITCH_CFG), cfg)
 }
 
-//生成单个准星转换配置文件配置至游戏cfg文件夹
-pub fn generate_crosshair_config(
-    cfg_path: PathBuf,
-    crosshair_code: &str,
-    crosshair_config: String,
-) -> io::Result<String> {
-    let cfg_file_path = cfg_path.join(format!("{}.cfg", crosshair_code));
-    std::fs::write(&cfg_file_path, crosshair_config)?;
-    Ok(cfg_file_path.to_string_lossy().into_owned())
+pub fn generate_crosshair_config(dir: &Path, code: &str, content: &str) -> io::Result<()> {
+    fs::write(dir.join(format!("{code}.cfg")), content)
 }

@@ -1,4 +1,6 @@
 #[cfg(windows)]
+use crate::file_conduct;
+#[cfg(windows)]
 use std::{ffi::OsString, path::PathBuf, process::Command};
 #[cfg(windows)]
 use winreg::{
@@ -38,12 +40,8 @@ fn launch_command(running: bool, steam: Option<PathBuf>) -> Result<Command, Stri
     let exe = steam.ok_or("未找到 Steam 客户端，请先打开 Steam 后重试。")?;
     let mut command = Command::new(exe);
     // 仅这次启动附加 +exec，不改用户的启动选项或 autoexec.cfg。
-    command.args([
-        "-applaunch",
-        "730",
-        "+exec",
-        crate::file_conduct::SWITCH_CFG,
-    ]);
+    command.args(["-applaunch", "730", "+exec"]);
+    command.arg(file_conduct::exec_path(file_conduct::SWITCH_CFG));
     Ok(command)
 }
 
@@ -73,11 +71,12 @@ mod tests {
         let steam = PathBuf::from(r"E:\游戏 软件\Steam\steam.exe");
         let command = launch_command(false, Some(steam.clone())).unwrap();
         assert_eq!(command.get_program(), steam.as_os_str());
-        assert!(
-            command
-                .get_args()
-                .eq(["-applaunch", "730", "+exec", "switch_crosshair.cfg"])
-        );
+        assert!(command.get_args().eq([
+            "-applaunch",
+            "730",
+            "+exec",
+            "cs2shot/switch_crosshair.cfg"
+        ]));
     }
 
     #[test]

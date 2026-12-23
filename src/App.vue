@@ -35,6 +35,12 @@ const current = computed(() => {
   return draft.value.bindings[selected.value]?.code || draft.value.cycle_pool[0] || codes.value[0] || ''
 })
 const outputCount = computed(() => activeCodes(draft.value).size)
+const scriptDir = 'cs2shot'
+const switchCommand = `exec ${scriptDir}/switch_crosshair`
+const outputDir = computed(() => {
+  const root = draft.value.cfg_path.replace(/[\\/]+$/, '')
+  return root + (root.includes('\\') ? '\\' : '/') + scriptDir
+})
 let timer: ReturnType<typeof setTimeout>
 
 function notify(text: string) {
@@ -217,6 +223,7 @@ onUnmounted(() => {
           <li>在 Steam 库中右键点击 CS2，选择「管理」→「浏览本地文件」。</li>
           <li>在打开的窗口中依次进入 <strong>game → csgo → cfg</strong>。</li>
           <li>粘贴地址栏中的完整路径<span v-if="desktop">，或点「浏览…」选择该文件夹</span>。</li>
+          <li>选到 <code>cfg</code> 即可。应用到游戏时，程序会在其中创建 <code>{{ scriptDir }}</code> 子目录。</li>
         </ol>
         <p class="cfg-example">路径示例（以你的安装位置为准）
           <code>D:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive\game\csgo\cfg</code>
@@ -243,7 +250,7 @@ onUnmounted(() => {
       <p>在「文件位置」指定游戏 CFG 目录。准星库中的修改会立即保存，按键和武器槽位保持不变。删除准星前，请先在「按键配置」解除相关绑定、移出轮换池并保存。预览显示静态形状，实际大小以游戏为准。</p>
       <h3>保存与应用</h3>
       <p>按 Ctrl + S 保存配置。在「应用到游戏」中选择「保存并启动 CS2」，Steam 会在本次启动时加载配置。此操作不会修改长期启动选项或 <code>autoexec.cfg</code>。</p>
-      <p>如果 CS2 已在运行，选择「保存并写入」，再在游戏控制台执行 <code>exec switch_crosshair</code>。移除的旧按键须在游戏内手动恢复。</p>
+      <p>脚本保存在 <code>cfg\{{ scriptDir }}</code> 子目录。若 CS2 已在运行，选择「保存并写入」，再在游戏控制台执行 <code>{{ switchCommand }}</code>。移除的旧按键须在游戏内手动恢复。</p>
       <p v-if="!desktop">浏览器仅用于预览。运行 <code>npm run tauri dev</code>，在桌面窗口中操作本地文件。</p>
     </DialogBox>
 
@@ -255,8 +262,8 @@ onUnmounted(() => {
         <button class="text-btn" @click="showPath()"><FolderOpen :size="16" />选择目录</button>
       </template>
       <template v-else>
-        <p>将保存当前配置，在以下目录写入 {{ outputCount }} 个准星文件和 <code>switch_crosshair.cfg</code>，覆盖同名文件。</p>
-        <code class="code-block cfg-location">{{ draft.cfg_path }}</code>
+        <p>将保存当前配置，并在以下目录写入 {{ outputCount }} 个准星文件和 <code>switch_crosshair.cfg</code>。仅覆盖该子目录中的同名文件。</p>
+        <code class="code-block cfg-location">{{ outputDir }}</code>
         <p>「保存并启动 CS2」会通过 Steam 启动游戏，仅在这次启动时自动加载配置。游戏已打开时，请选「保存并写入」。</p>
         <p class="muted">加载后将重新绑定所选按键，移除的旧按键须在游戏内手动恢复。</p>
         <p v-if="error" role="alert" class="error">{{ error }}</p>
@@ -277,7 +284,7 @@ onUnmounted(() => {
       <template v-else>
         <p v-if="applyResult.status === 'launch_skipped'" role="status">{{ applyResult.reason }}</p>
         <p>请在 CS2 控制台执行以下命令，让按键绑定生效。</p>
-        <code class="code-block">exec switch_crosshair</code>
+        <code class="code-block">{{ switchCommand }}</code>
       </template>
       <div class="actions"><button class="button primary" @click="close">完成</button></div>
     </DialogBox>
