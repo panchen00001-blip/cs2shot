@@ -4,6 +4,7 @@ import { CircleAlert, Folder, Pencil, Plus, Repeat2 } from '@lucide/vue'
 import type { Config, PathInfo } from '../../types/config'
 import { cycleEnabled, slots } from '../../types/config'
 import { nameOf } from '../../crosshair'
+import { keyLabel } from '../../keyNames'
 import Reticle from '../../components/Reticle.vue'
 import Weapon from '../../components/Weapon.vue'
 
@@ -36,11 +37,11 @@ const emit = defineEmits<{
       <div class="binding-list" ref="bindingList">
         <div v-for="(binding, i) in draft.bindings" :key="i" class="binding-row" :class="{ active: selected === i }">
           <button class="columns select-row" :aria-pressed="selected === i" @click="emit('select', i)" @dblclick="emit('edit', i)">
-            <kbd>{{ binding.key }}</kbd>
+            <kbd>{{ keyLabel(binding.key) }}</kbd>
             <span class="cell"><Weapon :slot="binding.slot" />{{ slots[binding.slot - 1] || '未知' }}</span>
             <span class="cell"><span class="sample"><Reticle :code="binding.code" /></span><span class="truncate">{{ nameOf(binding.code) }}</span></span>
           </button>
-          <button class="icon-btn edit-btn" :aria-label="'编辑按键 ' + binding.key" title="编辑绑定" @click="emit('edit', i)">
+          <button class="icon-btn edit-btn" :aria-label="'编辑按键 ' + keyLabel(binding.key)" title="编辑绑定" @click="emit('edit', i)">
             <Pencil :size="16" />
           </button>
         </div>
@@ -48,7 +49,7 @@ const emit = defineEmits<{
       </div>
       <button class="cycle" @click="emit('cycle')">
         <Repeat2 /><span>轮换池 · {{ draft.cycle_pool.length }}</span>
-        <kbd v-if="cycleEnabled(draft)">{{ draft.cycle_key }}</kbd>
+        <kbd v-if="cycleEnabled(draft)">{{ keyLabel(draft.cycle_key) }}</kbd>
         <small v-else>{{ draft.cycle_pool.length ? '已暂停' : '未启用' }}</small>
         <Pencil :size="16" />
       </button>

@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Trash2, X } from '@lucide/vue'
 import { decode, nameOf } from '../crosshair'
 import { cycleEnabled, keyError, slots, type Binding, type Config } from '../types/config'
 import DialogBox from './DialogBox.vue'
+import KeyRecorder from './KeyRecorder.vue'
 import Reticle from './Reticle.vue'
 
 const props = defineProps<{
@@ -57,17 +58,6 @@ const error = computed(() => {
   return decode(code.value) ? '' : '这条准星代码无效，请重新选择'
 })
 
-function capture(e: KeyboardEvent) {
-  if (['Tab', 'Escape', 'Enter'].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey) return
-  e.preventDefault()
-  const special: Record<string, string> = {
-    Backspace: '', Delete: '', Space: 'SPACE', ArrowUp: 'UPARROW', ArrowDown: 'DOWNARROW',
-    ArrowLeft: 'LEFTARROW', ArrowRight: 'RIGHTARROW', ShiftLeft: 'SHIFT', ShiftRight: 'RSHIFT',
-  }
-  const value = special[e.code] ?? e.code.replace(/^(Key|Digit)/, '')
-  if (/^([A-Z0-9]|F([1-9]|1[0-2]))$/.test(value) || e.code in special) key.value = value
-}
-
 function submit() {
   if (error.value) return
   if (props.cycle) emit('submitCycle', key.value, [...pool.value])
@@ -80,18 +70,17 @@ function submit() {
     <form @submit.prevent="submit">
       <p v-if="cycle" class="muted">按列表顺序循环切换准星，当前武器保持不变。</p>
       <div class="field-row">
-        <label class="field">{{ cycle ? '轮换键' : '按键' }}
-          <input autofocus placeholder="按下一个键" :value="key" @keydown="capture"
-            @input="key = ($event.target as HTMLInputElement).value.trim().toUpperCase()" @focus="($event.target as HTMLInputElement).select()" />
-        </label>
+        <KeyRecorder v-model="key" :label="cycle ? '轮换键' : '按键'" />
         <label v-if="!cycle" class="field">武器槽位
           <select v-model="slot">
             <option v-for="(name, i) in slots" :value="i + 1" :key="name">{{ name }} · slot{{ i + 1 }}</option>
           </select>
         </label>
       </div>
-      <small v-if="cycle">清空按键可暂停轮换，已选准星和顺序会保留。</small>
-      <small v-else>按退格键清空，也可以粘贴按键名，例如 MOUSE4。</small>
+      <small v-if="(!cycle || pool.length) && ['MOUSE1', 'MOUSE2'].includes(key.toUpperCase())"
+        class="key-hint warning" role="status">应用到游戏后会覆盖该鼠标键原有的操作。</small>
+      <small v-else class="key-hint">点击按键框，再按下键盘或鼠标按键，也可以滚动滚轮。</small>
+      <small v-if="cycle" class="key-hint">清空按键可暂停轮换，已选准星和顺序会保留。</small>
       <template v-if="cycle">
         <label class="field">轮换顺序 · {{ pool.length }}
           <select aria-label="添加到轮换池" :disabled="!available.length" @change="addToPool">
@@ -122,7 +111,6 @@ function submit() {
       <p v-if="error && (cycle || key || code && !decode(code))" class="error" role="alert">{{ error }}</p>
       <div class="actions">
         <button v-if="old" type="button" class="text-btn danger" @click="emit('remove')"><Trash2 :size="16" />移除绑定</button>
-        <button v-if="cycle && key" type="button" class="text-btn danger" @click="key = ''">清空按键</button>
         <button type="button" class="button" @click="emit('close')">取消</button>
         <button class="button primary" :disabled="!!error" type="submit">确定</button>
       </div>
@@ -131,6 +119,8 @@ function submit() {
 </template>
 
 <style scoped>
+.key-hint { display: block; }
+.key-hint + .key-hint { margin-top: 3px; }
 .pool-list { padding: 0; margin: 0; max-height: 28vh; overflow-y: auto; }
 .pool-list li { display: flex; align-items: center; gap: 6px; padding: 6px 0; }
 .pool-list li + li { border-top: 1px solid var(--line); }

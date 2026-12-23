@@ -1,3 +1,5 @@
+import { keyLabel } from '../keyNames'
+
 export interface Binding {
   key: string
   slot: number
@@ -32,7 +34,7 @@ export function activeCodes(config: Config) {
 // 删除时要保护所有已保存的引用，包括暂时关闭的轮换池。
 export function usesOf(config: Config | null, code: string) {
   if (!config) return []
-  const uses = config.bindings.filter(b => b.code === code).map(b => '按键 ' + b.key)
+  const uses = config.bindings.filter(b => b.code === code).map(b => '按键 ' + keyLabel(b.key))
   if (config.cycle_pool.includes(code)) uses.push('轮换池')
   return uses
 }

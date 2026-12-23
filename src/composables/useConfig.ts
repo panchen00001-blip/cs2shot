@@ -2,6 +2,7 @@ import { computed, ref, watch } from 'vue'
 import { getConfig, getCrosshairs, inspectPaths, saveConfig } from '../api/config'
 import { slots, keyError, cycleEnabled, replaceCode, type Config, type PathInfo } from '../types/config'
 import { decode, library } from '../crosshair'
+import { keyLabel } from '../keyNames'
 
 export function useConfig() {
   const draft = ref<Config>({ cfg_path: '', cycle_key: '', cycle_pool: [], bindings: [] })
@@ -21,7 +22,7 @@ export function useConfig() {
     const keys = cycleEnabled(draft.value) ? [draft.value.cycle_key] : []
     if (keys.length && keyError(keys[0], [])) return '请检查顺序切换按键'
     for (const [i, item] of draft.value.bindings.entries()) {
-      if (!codes.value.includes(item.code)) return '按键 ' + item.key + ' 的准星不在库中，请重新选择'
+      if (!codes.value.includes(item.code)) return '按键 ' + keyLabel(item.key) + ' 的准星不在库中，请重新选择'
       if (keyError(item.key, keys) || !slots[item.slot - 1] || !decode(item.code)) {
         return '请检查第 ' + (i + 1) + ' 条绑定的按键、槽位与准星代码'
       }
