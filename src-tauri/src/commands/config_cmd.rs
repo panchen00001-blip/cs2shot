@@ -147,14 +147,6 @@ pub fn save_config(config: Config) -> Result<(), String> {
     file_conduct::save_config(&config).map_err(|e| e.to_string())
 }
 
-#[derive(Serialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
-pub enum ApplyResult {
-    Written,
-    LaunchRequested,
-    LaunchSkipped { reason: String },
-}
-
 // 分享码也会用于文件名，先校验整组输入，再开始写入。
 fn write_game_files(config: &Config, library: &[Crosshair]) -> Result<(), String> {
     check_cfg_path(&config.cfg_path)?;
@@ -199,18 +191,16 @@ fn write_game_files(config: &Config, library: &[Crosshair]) -> Result<(), String
     Ok(())
 }
 
-#[tauri::command]
-pub async fn apply_config(config: Config, launch: Option<bool>) -> Result<ApplyResult, String> {
-    write_game_files(&config, &file_conduct::read_library()?)?;
+fn apply_game_files(config: &Config, library: &[Crosshair]) -> Result<(), String> {
+    // 先生成准星和切换脚本，成功后才在 cfg 根目录设置自动加载。
+    write_game_files(config, library)?;
+    crate::autoexec::ensure_autoexec(&config.cfg_path)
+        .map_err(|e| format!("准星脚本已写入，但更新 autoexec.cfg 失败：{e}"))
+}
 
-    // 到这里 CFG 已全部写入。启动失败时仍可在游戏内手动加载。
-    if !launch.unwrap_or(false) {
-        return Ok(ApplyResult::Written);
-    }
-    Ok(match crate::steam::launch_cs2() {
-        Ok(()) => ApplyResult::LaunchRequested,
-        Err(reason) => ApplyResult::LaunchSkipped { reason },
-    })
+#[tauri::command]
+pub async fn apply_config(config: Config) -> Result<(), String> {
+    apply_game_files(&config, &file_conduct::read_library()?)
 }
 
 #[cfg(test)]
@@ -250,6 +240,38 @@ mod tests {
             })
             .collect();
         (config, library)
+    }
+
+    #[test]
+    fn applying_twice_updates_bindings_and_registers_the_script_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut config, library) = example(dir.path());
+        let autoexec = config.cfg_path.join("autoexec.cfg");
+        fs::write(&autoexec, "exec practice\r\n").unwrap();
+        apply_game_files(&config, &library).unwrap();
+        config.bindings[0].key = "MOUSE4".into();
+        apply_game_files(&config, &library).unwrap();
+        let script = config.cfg_path.join("cs2shot/switch_crosshair.cfg");
+        assert!(
+            fs::read_to_string(script)
+                .unwrap()
+                .contains("bind \"MOUSE4\"")
+        );
+        assert_eq!(
+            fs::read_to_string(autoexec).unwrap(),
+            "exec practice\r\nexec cs2shot/switch_crosshair\r\n"
+        );
+    }
+
+    #[test]
+    fn failed_script_write_leaves_autoexec_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, library) = example(dir.path());
+        let autoexec = config.cfg_path.join("autoexec.cfg");
+        fs::write(&autoexec, "exec practice").unwrap();
+        fs::create_dir_all(config.cfg_path.join("cs2shot/switch_crosshair.cfg")).unwrap();
+        assert!(apply_game_files(&config, &library).is_err());
+        assert_eq!(fs::read_to_string(autoexec).unwrap(), "exec practice");
     }
 
     #[test]

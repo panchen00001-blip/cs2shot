@@ -2,9 +2,9 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
   CheckCircle2, CircleHelp, FolderOpen, Gamepad2, Grid2X2, Keyboard,
-  Moon, Play, Sun, Undo2, X,
+  Moon, Sun, Undo2, X,
 } from '@lucide/vue'
-import { applyConfig, choosePath, desktop, inspectPaths, type ApplyResult } from './api/config'
+import { applyConfig, choosePath, desktop, inspectPaths } from './api/config'
 import { useConfig } from './composables/useConfig'
 import { activeCodes, type Binding } from './types/config'
 import BindingEditor from './components/BindingEditor.vue'
@@ -18,10 +18,9 @@ const { draft, info, codes, invalid, loading, loadError, dirty, load, save, rest
 const page = ref<'settings' | 'library'>('settings')
 const dialog = ref<'binding' | 'cycle' | 'path' | 'help' | 'apply' | 'done' | null>(null)
 const dark = ref(false)
-type Operation = 'save' | 'apply' | 'launch'
+type Operation = 'save' | 'apply'
 const operation = ref<Operation | null>(null)
 const busy = computed(() => operation.value !== null)
-const applyResult = ref<ApplyResult>({ status: 'written' })
 const message = ref('')
 const error = ref('')
 const selected = ref(0)
@@ -124,7 +123,7 @@ async function commitPath() {
 async function persist(action: Operation = 'save') {
   if (busy.value) return
   if (invalid.value) return notify(invalid.value)
-  const apply = action !== 'save'
+  const apply = action === 'apply'
   if (apply && (!desktop || info.value.cfg_error || !outputCount.value)) return
   operation.value = action
   error.value = ''
@@ -133,13 +132,13 @@ async function persist(action: Operation = 'save') {
     if (dirty.value || !apply) await save()
     if (apply) {
       writingGame = true
-      applyResult.value = await applyConfig(draft.value, action === 'launch')
+      await applyConfig(draft.value)
       dialog.value = 'done'
     } else {
       notify(desktop ? '配置已保存' : '配置已保存在当前浏览器标签页')
     }
   } catch (e) {
-    const text = (writingGame ? '配置已保存，写入游戏失败。' : '保存失败，请检查配置文件。') + String(e)
+    const text = (writingGame ? '本地配置已保存。' : '保存失败，请检查配置文件。') + String(e)
     if (apply) error.value = text
     else notify(text)
   } finally {
@@ -249,7 +248,7 @@ onUnmounted(() => {
       <h3>准备文件</h3>
       <p>在「文件位置」指定游戏 CFG 目录。准星库中的修改会立即保存，按键和武器槽位保持不变。删除准星前，请先在「按键配置」解除相关绑定、移出轮换池并保存。预览显示静态形状，实际大小以游戏为准。</p>
       <h3>保存与应用</h3>
-      <p>按 Ctrl + S 保存配置。在「应用到游戏」中选择「保存并启动 CS2」，Steam 会在本次启动时加载配置。此操作不会修改长期启动选项或 <code>autoexec.cfg</code>。</p>
+      <p>按 Ctrl + S 只保存本地配置。应用到游戏时，程序会在 <code>autoexec.cfg</code> 末尾按需追加 <code>{{ switchCommand }}</code>。每次启动都会重新应用这些按键。要取消自动加载，请从文件中移除该行。</p>
       <p>脚本保存在 <code>cfg\{{ scriptDir }}</code> 子目录。若 CS2 已在运行，选择「保存并写入」，再在游戏控制台执行 <code>{{ switchCommand }}</code>。移除的旧按键须在游戏内手动恢复。</p>
       <p v-if="!desktop">浏览器仅用于预览。运行 <code>npm run tauri dev</code>，在桌面窗口中操作本地文件。</p>
     </DialogBox>
@@ -264,28 +263,18 @@ onUnmounted(() => {
       <template v-else>
         <p>将保存当前配置，并在以下目录写入 {{ outputCount }} 个准星文件和 <code>switch_crosshair.cfg</code>。仅覆盖该子目录中的同名文件。</p>
         <code class="code-block cfg-location">{{ outputDir }}</code>
-        <p>「保存并启动 CS2」会通过 Steam 启动游戏，仅在这次启动时自动加载配置。游戏已打开时，请选「保存并写入」。</p>
-        <p class="muted">加载后将重新绑定所选按键，移除的旧按键须在游戏内手动恢复。</p>
+        <p>程序会保留游戏 CFG 根目录下 <code>autoexec.cfg</code> 的原有内容，仅在缺少 <code>{{ switchCommand }}</code> 时追加这一行。文件不存在时会自动创建。</p>
+        <p class="muted">共用这份游戏安装的账号每次启动时都会重新应用这些按键。移除的旧按键须在游戏内手动恢复。</p>
         <p v-if="error" role="alert" class="error">{{ error }}</p>
         <div class="actions apply-actions">
           <button class="button" :disabled="busy" @click="close">取消</button>
-          <button class="button" :disabled="busy" @click="persist('apply')">{{ operation === 'apply' ? '正在写入…' : '保存并写入' }}</button>
-          <button class="button primary" :disabled="busy" @click="persist('launch')">
-            <Play :size="15" />{{ operation === 'launch' ? '正在启动…' : '保存并启动 CS2' }}
-          </button>
+          <button class="button primary" :disabled="busy" @click="persist('apply')">{{ operation === 'apply' ? '正在写入…' : '保存并写入' }}</button>
         </div>
       </template>
     </DialogBox>
-    <DialogBox v-if="dialog === 'done'" :title="applyResult.status === 'launch_requested' ? '已请求 Steam 启动 CS2' : 'CFG 文件已写入'" @close="close">
-      <template v-if="applyResult.status === 'launch_requested'">
-        <p>CFG 文件已写入。若 Steam 弹出启动确认，请确认后继续。</p>
-        <p class="muted">自动加载仅限本次启动，Steam 启动选项保持不变。</p>
-      </template>
-      <template v-else>
-        <p v-if="applyResult.status === 'launch_skipped'" role="status">{{ applyResult.reason }}</p>
-        <p>请在 CS2 控制台执行以下命令，让按键绑定生效。</p>
-        <code class="code-block">{{ switchCommand }}</code>
-      </template>
+    <DialogBox v-if="dialog === 'done'" title="CFG 文件已写入" @close="close">
+      <p>下次启动 CS2 时会自动加载准星和按键绑定。游戏已打开时，可在控制台执行以下命令立即生效。</p>
+      <code class="code-block">{{ switchCommand }}</code>
       <div class="actions"><button class="button primary" @click="close">完成</button></div>
     </DialogBox>
   </div>

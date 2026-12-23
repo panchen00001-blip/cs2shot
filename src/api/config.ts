@@ -85,11 +85,6 @@ export async function saveConfig(config: Config) {
   else sessionStorage.setItem('shot-preview', JSON.stringify(config))
 }
 
-export type ApplyResult =
-  | { status: 'written' }
-  | { status: 'launch_requested' }
-  | { status: 'launch_skipped'; reason: string }
-
-export function applyConfig(config: Config, launch = false) {
-  return invoke<ApplyResult>('apply_config', { config, launch })
+export function applyConfig(config: Config) {
+  return invoke<void>('apply_config', { config })
 }
